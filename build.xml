@@ -1,0 +1,78 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<project name="SocialMediaManagementSystem" default="jar" basedir=".">
+    <description>
+        Social Media Management System (SMMS)
+        CS5003NI - Data Structure and Specialist Programming (Academic Year 2026/2027)
+    </description>
+
+    <!-- Project Directories -->
+    <property name="src.dir" location="src"/>
+    <property name="build.dir" location="build"/>
+    <property name="classes.dir" location="${build.dir}/classes"/>
+    <property name="dist.dir" location="dist"/>
+    <property name="data.dir" location="data"/>
+    <property name="screenshots.dir" location="screenshots"/>
+    <property name="main.class" value="Main"/>
+    <property name="jar.name" value="SMMS.jar"/>
+
+    <!-- Clean build artifacts -->
+    <target name="clean" description="Remove build and distribution directories">
+        <delete dir="${build.dir}"/>
+        <delete dir="${dist.dir}"/>
+    </target>
+
+    <!-- Initialize required directories -->
+    <target name="init">
+        <mkdir dir="${classes.dir}"/>
+        <mkdir dir="${dist.dir}"/>
+        <mkdir dir="${data.dir}"/>
+        <mkdir dir="${screenshots.dir}"/>
+    </target>
+
+    <!-- Compile Java source files and copy image/asset resources -->
+    <target name="compile" depends="init" description="Compile all Java source files">
+        <javac srcdir="${src.dir}"
+               destdir="${classes.dir}"
+               includeantruntime="false"
+               encoding="UTF-8"
+               debug="true">
+            <compilerarg value="-Xlint:unchecked"/>
+            <compilerarg value="-Xlint:deprecation"/>
+        </javac>
+        <copy todir="${classes.dir}">
+            <fileset dir="${src.dir}" excludes="**/*.java"/>
+        </copy>
+    </target>
+
+    <!-- Build executable JAR -->
+    <target name="jar" depends="compile" description="Package compiled classes into an executable JAR">
+        <jar destfile="${dist.dir}/${jar.name}" basedir="${classes.dir}">
+            <manifest>
+                <attribute name="Main-Class" value="${main.class}"/>
+                <attribute name="Implementation-Title" value="Social Media Management System (SMMS)"/>
+                <attribute name="Implementation-Version" value="1.0.0"/>
+            </manifest>
+        </jar>
+        <copy file="${dist.dir}/${jar.name}" tofile="${jar.name}" overwrite="true"/>
+        <echo message="Executable JAR created at ${dist.dir}/${jar.name} and ./${jar.name}"/>
+    </target>
+
+    <!-- Run the application -->
+    <target name="run" depends="compile" description="Launch the Social Media Management System GUI">
+        <java classname="${main.class}" fork="true" dir="${basedir}">
+            <classpath>
+                <pathelement location="${classes.dir}"/>
+            </classpath>
+        </java>
+    </target>
+
+    <!-- Run automated headless test suite -->
+    <target name="test" depends="compile" description="Run automated verification suite">
+        <java classname="${main.class}" fork="true" dir="${basedir}" failonerror="true">
+            <arg value="--self-test"/>
+            <classpath>
+                <pathelement location="${classes.dir}"/>
+            </classpath>
+        </java>
+    </target>
+</project>
