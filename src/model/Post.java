@@ -99,4 +99,110 @@ public class Post implements Serializable {
         this.ownerUsername = other.ownerUsername;
     }
 
+    public boolean isOwnedBy(String username) {
+        if (username == null || this.ownerUsername == null) {
+            return false;
+        }
+        return this.ownerUsername.equalsIgnoreCase(username.trim());
+    }
+
+    public String getPostId() {
+        return postId;
+    }
+
+    public void setPostId(String postId) {
+        this.postId = postId;
+    }
+
+    public String getTitle() {
+        return title;
+    }
+
+    public void setTitle(String title) {
+        this.title = title;
+    }
+
+    public String getCaption() {
+        return caption;
+    }
+
+    public void setCaption(String caption) {
+        this.caption = caption;
+    }
+
+    public String getPlatform() {
+        return platform;
+    }
+
+    public void setPlatform(String platform) {
+        this.platform = platform;
+    }
+
+    public String getContentType() {
+        return contentType;
+    }
+
+    public void setContentType(String contentType) {
+        this.contentType = contentType;
+    }
+
+    public LocalDate getScheduledDate() {
+        return scheduledDate;
+    }
+
+    public void setScheduledDate(LocalDate scheduledDate) {
+        this.scheduledDate = scheduledDate;
+    }
+
+    public String getFormattedDate() {
+        return scheduledDate != null ? scheduledDate.format(DATE_FORMATTER) : "";
+    }
+
+    public String getStatus() {
+        return status;
+    }
+
+    public void setStatus(String status) {
+        this.status = status;
+    }
+
+    public int getEngagementScore() {
+        return engagementScore;
+    }
+
+    public void setEngagementScore(int engagementScore) {
+        this.engagementScore = engagementScore;
+    }
+
+    public String getOwnerUsername() {
+        return ownerUsername;
+    }
+
+    public void setOwnerUsername(String ownerUsername) {
+        if (ownerUsername != null && !ownerUsername.trim().isEmpty()) {
+            this.ownerUsername = ownerUsername.trim().toLowerCase();
+        }
+    }
+
+    @Override
+    public boolean equals(Object obj) {
+        if (this == obj) {
+            return true;
+        }
+        if (!(obj instanceof Post)) {
+            return false;
+        }
+        Post other = (Post) obj;
+        return Objects.equals(postId, other.postId);
+    }
+
+    @Override
+    public int hashCode() {
+        return Objects.hash(postId);
+    }
+
+    @Override
+    public String toString() {
+        return String.format("[%s] %s (%s - %s, owner=%s)", postId, title, platform, status, ownerUsername);
+    }
 }
