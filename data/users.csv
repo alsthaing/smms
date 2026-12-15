@@ -1,0 +1,7 @@
+userId,username,password,fullName,email,role,status,joinedYear
+USR-1001,admin,admin123,Alex Mercer,alex.admin@smms.edu,ADMIN,Active,2024
+USR-1002,creator,user123,Maya Gurung,maya.creator@smms.edu,USER,Active,2025
+USR-1003,tech_society,tech123,Computing Society Media,media@techsociety.edu,USER,Active,2025
+USR-1004,cafe_nepal,cafe123,Himalayan Artisan Cafe,hello@cafenepal.com,USER,Active,2026
+USR-1005,music_club,music123,Campus Acoustic Club,events@musicclub.edu,USER,Suspended,2026
+USR-1006,er4,444444,java,sdf@gmail.com,USER,Active,2026
