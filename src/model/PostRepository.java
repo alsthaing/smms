@@ -226,4 +226,233 @@ public class PostRepository {
         }
     }
 
+    private Queue<Post> getOrCreateOwnerQueue(String owner) {
+        String key = owner.trim().toLowerCase();
+        Queue<Post> q = perUserRecentQueues.get(key);
+        if (q == null) {
+            q = new LinkedList<>();
+            perUserRecentQueues.put(key, q);
+        }
+        return q;
+    }
+
+    // =========================================================================
+    // 2. ADMIN USER MANAGEMENT (ArrayList<User>, Queue<User>, Stack<User>)
+    // =========================================================================
+
+    private void seedDefaultUsersInMemory() {
+        users.clear();
+        recentUsersQueue.clear();
+        addSeededUser(new User("USR-1001", "admin", "admin123", "Alex Mercer",
+                "alex.admin@smms.edu", User.ROLE_ADMIN, User.STATUS_ACTIVE, 2024));
+        addSeededUser(new User("USR-1002", "creator", "user123", "Maya Gurung",
+                "maya.creator@smms.edu", User.ROLE_USER, User.STATUS_ACTIVE, 2025));
+        addSeededUser(new User("USR-1003", "tech_society", "tech123", "Computing Society Media",
+                "media@techsociety.edu", User.ROLE_USER, User.STATUS_ACTIVE, 2025));
+        addSeededUser(new User("USR-1004", "cafe_nepal", "cafe123", "Himalayan Artisan Cafe",
+                "hello@cafenepal.com", User.ROLE_USER, User.STATUS_ACTIVE, 2026));
+        addSeededUser(new User("USR-1005", "music_club", "music123", "Campus Acoustic Club",
+                "events@musicclub.edu", User.ROLE_USER, User.STATUS_SUSPENDED, 2026));
+        updateNextUserIdSequence();
+    }
+
+    private void addSeededUser(User user) {
+        users.add(user);
+        enqueueRecentUser(user);
+    }
+
+    private void enqueueRecentUser(User user) {
+        recentUsersQueue.offer(user.copy());
+        while (recentUsersQueue.size() > MAX_RECENT_QUEUE_SIZE) {
+            recentUsersQueue.poll();
+        }
+    }
+
+    private void syncRecentUsersQueue() {
+        int size = recentUsersQueue.size();
+        for (int i = 0; i < size; i++) {
+            User queued = recentUsersQueue.poll();
+            if (queued == null) {
+                continue;
+            }
+            User latest = findInternalUserById(queued.getUserId());
+            if (latest != null) {
+                recentUsersQueue.offer(latest.copy());
+            }
+        }
+    }
+
+    private void loadOrSeedUsers(StringBuilder warnings) throws IOException {
+        users.clear();
+        recentUsersQueue.clear();
+        if (!usersCsvFile.exists()) {
+            seedDefaultUsersInMemory();
+            saveUsersToCsv();
+            return;
+        }
+        String content = new String(Files.readAllBytes(usersCsvFile.toPath()), StandardCharsets.UTF_8);
+        if (content.trim().isEmpty()) {
+            seedDefaultUsersInMemory();
+            saveUsersToCsv();
+            return;
+        }
+
+        List<List<String>> rows = parseCsvRecords(content);
+        int corrupted = 0;
+        for (int i = 0; i < rows.size(); i++) {
+            List<String> cols = rows.get(i);
+            if (cols.isEmpty() || (cols.size() == 1 && cols.get(0).trim().isEmpty())) {
+                continue;
+            }
+            String firstCol = cols.get(0).trim();
+            if (i == 0 && ("userId".equalsIgnoreCase(firstCol) || "username".equalsIgnoreCase(firstCol))) {
+                continue;
+            }
+            try {
+                if (cols.size() >= 8) {
+                    String userId = cols.get(0).trim();
+                    String username = cols.get(1).trim();
+                    String password = cols.get(2);
+                    String fullName = cols.get(3).trim();
+                    String email = cols.get(4).trim();
+                    String role = cols.get(5).trim();
+                    String status = cols.get(6).trim();
+                    int year = Integer.parseInt(cols.get(7).trim());
+                    if (!username.isEmpty() && !containsUsername(username)) {
+                        addSeededUser(new User(userId, username, password, fullName, email, role, status, year));
+                    }
+                } else if (cols.size() >= 5) {
+                    // Backward compatibility with 5-column users.csv
+                    String username = cols.get(0).trim();
+                    String password = cols.get(1);
+                    String fullName = cols.get(2).trim();
+                    String role = cols.get(3).trim();
+                    int year = Integer.parseInt(cols.get(4).trim());
+                    if (!username.isEmpty() && !containsUsername(username)) {
+                        String genId = String.format("USR-%04d", 1001 + users.size());
+                        addSeededUser(new User(genId, username, password, fullName,
+                                username + "@smms.edu", role, User.STATUS_ACTIVE, year));
+                    }
+                } else {
+                    corrupted++;
+                }
+            } catch (NumberFormatException ex) {
+                corrupted++;
+            }
+        }
+
+        if (corrupted > 0) {
+            warnings.append("Skipped ").append(corrupted).append(" malformed line(s) in users.csv. ");
+        }
+        if (users.isEmpty()) {
+            seedDefaultUsersInMemory();
+            saveUsersToCsv();
+        }
+        updateNextUserIdSequence();
+    }
+
+    private void updateNextUserIdSequence() {
+        int maxSeen = 1000;
+        for (User u : users) {
+            int parsed = parseNumericId(u.getUserId());
+            if (parsed > maxSeen) {
+                maxSeen = parsed;
+            }
+        }
+        if (maxSeen + 1 > nextUserIdSeq) {
+            nextUserIdSeq = maxSeen + 1;
+        }
+    }
+
+    public String previewNextUserId() {
+        updateNextUserIdSequence();
+        return String.format("USR-%04d", nextUserIdSeq);
+    }
+
+    public ArrayList<User> getAllUsers() {
+        ArrayList<User> copy = new ArrayList<>(users.size());
+        for (User u : users) {
+            copy.add(u.copy());
+        }
+        return copy;
+    }
+
+    public ArrayList<User> getRecentUsersQueueSnapshot() {
+        ArrayList<User> snapshot = new ArrayList<>(recentUsersQueue.size());
+        for (User u : recentUsersQueue) {
+            snapshot.add(u.copy());
+        }
+        return snapshot;
+    }
+
+    public User findUserById(String userId) {
+        User internal = findInternalUserById(userId);
+        return internal != null ? internal.copy() : null;
+    }
+
+    public User findUserByUsername(String username) {
+        if (username == null) {
+            return null;
+        }
+        for (User u : users) {
+            if (u.getUsername().equalsIgnoreCase(username.trim())) {
+                return u.copy();
+            }
+        }
+        return null;
+    }
+
+    private User findInternalUserById(String userId) {
+        if (userId == null) {
+            return null;
+        }
+        for (User u : users) {
+            if (u.getUserId().equalsIgnoreCase(userId.trim())) {
+                return u;
+            }
+        }
+        return null;
+    }
+
+    public boolean containsUsername(String username) {
+        return findUserByUsername(username) != null;
+    }
+
+    public User authenticateUser(String username, String password) {
+        if (username == null || password == null) {
+            return null;
+        }
+        for (User user : users) {
+            if (user.getUsername().equalsIgnoreCase(username.trim())
+                    && user.getPassword().equals(password)) {
+                return user.copy();
+            }
+        }
+        return null;
+    }
+
+    public void addUser(User newUser) throws IOException {
+        if (newUser == null || newUser.getUsername().isEmpty()) {
+            throw new IllegalArgumentException("Username cannot be empty.");
+        }
+        if (containsUsername(newUser.getUsername())) {
+            throw new IllegalArgumentException("Username '" + newUser.getUsername() + "' is already taken.");
+        }
+        if (newUser.getUserId() == null || newUser.getUserId().isEmpty()
+                || findInternalUserById(newUser.getUserId()) != null) {
+            newUser.setUserId(previewNextUserId());
+        }
+        User stored = newUser.copy();
+        users.add(stored);
+        updateNextUserIdSequence();
+
+        enqueueRecentUser(stored);
+
+        userUndoStack.push(stored.copy());
+        userUndoActionStack.push(UndoActionType.ADD);
+        userUndoIndexStack.push(users.size() - 1);
+
+        saveUsersToCsv();
+    }
+
 }
