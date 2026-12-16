@@ -918,4 +918,264 @@ public class PostRepository {
         return false;
     }
 
+    public int countPostsUsingPlatformGlobal(String platformName) {
+        if (platformName == null) {
+            return 0;
+        }
+        int count = 0;
+        for (Post post : posts) {
+            if (post.getPlatform().equalsIgnoreCase(platformName.trim())) {
+                count++;
+            }
+        }
+        return count;
+    }
+
+    // =========================================================================
+    // 4. USER-ISOLATED POST CRUD, FIFO QUEUE<Post>, AND LIFO UNDO STACK<Post>
+    // =========================================================================
+
+    public String previewNextPostId() {
+        updateNextPostIdSequence();
+        return String.format("PST-%04d", nextPostIdSeq);
+    }
+
+    private void updateNextPostIdSequence() {
+        int maxSeen = 1000;
+        for (Post post : posts) {
+            int parsed = parseNumericId(post.getPostId());
+            if (parsed > maxSeen) {
+                maxSeen = parsed;
+            }
+        }
+        if (maxSeen + 1 > nextPostIdSeq) {
+            nextPostIdSeq = maxSeen + 1;
+        }
+    }
+
+    private int parseNumericId(String id) {
+        if (id == null) {
+            return -1;
+        }
+        String digits = id.replaceAll("[^0-9]", "");
+        if (digits.isEmpty()) {
+            return -1;
+        }
+        try {
+            return Integer.parseInt(digits);
+        } catch (NumberFormatException ex) {
+            return -1;
+        }
+    }
+
+    /**
+     * Returns ONLY the posts owned by the currently active Non-Admin User ({@code activePostOwner}).
+     */
+    public ArrayList<Post> getAllPosts() {
+        ArrayList<Post> ownerPosts = new ArrayList<>();
+        for (Post post : posts) {
+            if (post.isOwnedBy(activePostOwner)) {
+                ownerPosts.add(post.copy());
+            }
+        }
+        return ownerPosts;
+    }
+
+    /**
+     * Finds a post by ID ONLY if owned by the currently active user.
+     */
+    public Post findPostById(String postId) {
+        if (postId == null) {
+            return null;
+        }
+        for (Post post : posts) {
+            if (post.isOwnedBy(activePostOwner) && post.getPostId().equalsIgnoreCase(postId.trim())) {
+                return post.copy();
+            }
+        }
+        return null;
+    }
+
+    private void enqueueOwnerPost(Post addedPost) {
+        String owner = addedPost.getOwnerUsername();
+        Queue<Post> ownerQ = getOrCreateOwnerQueue(owner);
+        ownerQ.offer(addedPost.copy());
+        while (ownerQ.size() > MAX_RECENT_QUEUE_SIZE) {
+            ownerQ.poll();
+        }
+        if (owner.equalsIgnoreCase(activePostOwner)) {
+            rebuildActiveRecentQueueForOwner(activePostOwner);
+        }
+    }
+
+    private void syncOwnerRecentQueue(String owner) {
+        Queue<Post> ownerQ = getOrCreateOwnerQueue(owner);
+        int currentSize = ownerQ.size();
+        for (int i = 0; i < currentSize; i++) {
+            Post queued = ownerQ.poll();
+            if (queued == null) {
+                continue;
+            }
+            Post latest = findInternalPostById(queued.getPostId());
+            if (latest != null && latest.isOwnedBy(owner)) {
+                ownerQ.offer(latest.copy());
+            }
+        }
+        if (owner.equalsIgnoreCase(activePostOwner)) {
+            rebuildActiveRecentQueueForOwner(activePostOwner);
+        }
+    }
+
+    private Post findInternalPostById(String postId) {
+        for (Post post : posts) {
+            if (post.getPostId().equalsIgnoreCase(postId)) {
+                return post;
+            }
+        }
+        return null;
+    }
+
+    /**
+     * Returns ONLY the active user's FIFO {@code Queue<Post>} snapshot (up to 5 recent posts).
+     * Newly registered users have an empty queue until they create their own posts!
+     */
+    public ArrayList<Post> getRecentlyAddedQueueSnapshot() {
+        ArrayList<Post> snapshot = new ArrayList<>(recentlyAddedQueue.size());
+        for (Post queuedPost : recentlyAddedQueue) {
+            snapshot.add(queuedPost.copy());
+        }
+        return snapshot;
+    }
+
+    public void addPost(Post post) throws IOException {
+        if (post.getPostId() == null || post.getPostId().trim().isEmpty()
+                || findInternalPostById(post.getPostId()) != null) {
+            post.setPostId(previewNextPostId());
+        }
+        post.setOwnerUsername(activePostOwner);
+        Post storedCopy = post.copy();
+        posts.add(storedCopy);
+        updateNextPostIdSequence();
+
+        enqueueOwnerPost(storedCopy);
+
+        undoStack.push(storedCopy.copy());
+        undoActionTypeStack.push(UndoActionType.ADD);
+        undoIndexStack.push(posts.size() - 1);
+
+        if (!containsPlatformName(storedCopy.getPlatform())) {
+            platforms.add(new Platform(storedCopy.getPlatform()));
+            savePlatformsToCsv();
+        }
+
+        savePostsToCsv();
+    }
+
+    public boolean updatePost(Post updatedPost) throws IOException {
+        for (int i = 0; i < posts.size(); i++) {
+            Post existing = posts.get(i);
+            if (existing.isOwnedBy(activePostOwner)
+                    && existing.getPostId().equalsIgnoreCase(updatedPost.getPostId())) {
+                updatedPost.setOwnerUsername(activePostOwner);
+                undoStack.push(existing.copy());
+                undoActionTypeStack.push(UndoActionType.EDIT);
+                undoIndexStack.push(i);
+
+                existing.restoreFrom(updatedPost);
+                syncOwnerRecentQueue(activePostOwner);
+                savePostsToCsv();
+                return true;
+            }
+        }
+        return false;
+    }
+
+    public boolean deletePost(String postId) throws IOException {
+        for (int i = 0; i < posts.size(); i++) {
+            Post existing = posts.get(i);
+            if (existing.isOwnedBy(activePostOwner)
+                    && existing.getPostId().equalsIgnoreCase(postId)) {
+                undoStack.push(existing.copy());
+                undoActionTypeStack.push(UndoActionType.DELETE);
+                undoIndexStack.push(i);
+
+                posts.remove(i);
+                syncOwnerRecentQueue(activePostOwner);
+                savePostsToCsv();
+                return true;
+            }
+        }
+        return false;
+    }
+
+    public boolean canUndo() {
+        return !undoStack.isEmpty();
+    }
+
+    public String getUndoPreviewText() {
+        if (undoStack.isEmpty()) {
+            return "Nothing to Undo";
+        }
+        Post topPost = undoStack.peek();
+        UndoActionType actionType = undoActionTypeStack.peek();
+        switch (actionType) {
+            case ADD:
+                return "Undo Add (" + topPost.getPostId() + ")";
+            case EDIT:
+                return "Undo Edit (" + topPost.getPostId() + ")";
+            case DELETE:
+                return "Undo Delete (" + topPost.getPostId() + ")";
+            default:
+                return "Undo Last Action";
+        }
+    }
+
+    public String undoLastAction() throws IOException {
+        if (undoStack.isEmpty()) {
+            return null;
+        }
+
+        Post snapshot = undoStack.pop();
+        UndoActionType actionType = undoActionTypeStack.pop();
+        int originalIndex = undoIndexStack.pop();
+
+        String message;
+        switch (actionType) {
+            case ADD:
+                posts.removeIf(p -> p.isOwnedBy(activePostOwner)
+                        && p.getPostId().equalsIgnoreCase(snapshot.getPostId()));
+                refillOwnerQueueFromPosts(activePostOwner);
+                message = "Undid addition of post " + snapshot.getPostId()
+                        + " (\"" + snapshot.getTitle() + "\").";
+                break;
+
+            case EDIT:
+                Post target = findInternalPostById(snapshot.getPostId());
+                if (target != null && target.isOwnedBy(activePostOwner)) {
+                    target.restoreFrom(snapshot);
+                } else {
+                    int insertIdx = Math.max(0, Math.min(originalIndex, posts.size()));
+                    posts.add(insertIdx, snapshot.copy());
+                }
+                syncOwnerRecentQueue(activePostOwner);
+                message = "Undid edit on post " + snapshot.getPostId()
+                        + " (restored \"" + snapshot.getTitle() + "\").";
+                break;
+
+            case DELETE:
+                int insertPos = Math.max(0, Math.min(originalIndex, posts.size()));
+                posts.add(insertPos, snapshot.copy());
+                refillOwnerQueueFromPosts(activePostOwner);
+                message = "Restored deleted post " + snapshot.getPostId()
+                        + " (\"" + snapshot.getTitle() + "\").";
+                break;
+
+            default:
+                return null;
+        }
+
+        savePostsToCsv();
+        return message;
+    }
+
 }
