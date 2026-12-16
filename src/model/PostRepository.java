@@ -695,4 +695,227 @@ public class PostRepository {
         return list;
     }
 
+    private int compareUsers(User a, User b, UserSortField field) {
+        switch (field) {
+            case JOINED_YEAR:
+                int yrCmp = Integer.compare(a.getJoinedYear(), b.getJoinedYear());
+                return yrCmp != 0 ? yrCmp : a.getUsername().compareToIgnoreCase(b.getUsername());
+            case POST_COUNT:
+                int pcCmp = Integer.compare(countPostsByOwner(a.getUsername()), countPostsByOwner(b.getUsername()));
+                return pcCmp != 0 ? pcCmp : a.getUsername().compareToIgnoreCase(b.getUsername());
+            case FULL_NAME:
+                return a.getFullName().compareToIgnoreCase(b.getFullName());
+            case USERNAME:
+            default:
+                return a.getUsername().compareToIgnoreCase(b.getUsername());
+        }
+    }
+
+    public int countPostsByOwner(String username) {
+        if (username == null) {
+            return 0;
+        }
+        int count = 0;
+        for (Post p : posts) {
+            if (p.isOwnedBy(username)) {
+                count++;
+            }
+        }
+        return count;
+    }
+
+    public int getTotalUsersCount() {
+        return users.size();
+    }
+
+    public int getNonAdminUsersCount() {
+        int count = 0;
+        for (User u : users) {
+            if (!u.isAdmin()) {
+                count++;
+            }
+        }
+        return count;
+    }
+
+    public int getActiveUsersCount() {
+        int count = 0;
+        for (User u : users) {
+            if (u.isActive()) {
+                count++;
+            }
+        }
+        return count;
+    }
+
+    public int getSuspendedUsersCount() {
+        int count = 0;
+        for (User u : users) {
+            if (!u.isActive()) {
+                count++;
+            }
+        }
+        return count;
+    }
+
+    public int getTotalSystemPostsCount() {
+        return posts.size();
+    }
+
+    public void saveUsersToCsv() throws IOException {
+        ensureParentDirectory(usersCsvFile);
+        try (BufferedWriter writer = Files.newBufferedWriter(usersCsvFile.toPath(), StandardCharsets.UTF_8)) {
+            writer.write(USERS_CSV_HEADER);
+            writer.newLine();
+            for (User u : users) {
+                String line = String.join(",",
+                        escapeCsvField(u.getUserId()),
+                        escapeCsvField(u.getUsername()),
+                        escapeCsvField(u.getPassword()),
+                        escapeCsvField(u.getFullName()),
+                        escapeCsvField(u.getEmail()),
+                        escapeCsvField(u.getRole()),
+                        escapeCsvField(u.getStatus()),
+                        String.valueOf(u.getJoinedYear())
+                );
+                writer.write(line);
+                writer.newLine();
+            }
+        }
+    }
+
+    // =========================================================================
+    // 3. PLATFORM MANAGEMENT (LinkedList<Platform>)
+    // =========================================================================
+
+    private void seedDefaultPlatformsInMemory() {
+        platforms.clear();
+        platforms.add(new Platform("Instagram", "Visual & Reels Network", 2200));
+        platforms.add(new Platform("Facebook", "Community & Pages", 63206));
+        platforms.add(new Platform("YouTube", "Video Streaming", 5000));
+        platforms.add(new Platform("TikTok", "Short-Form Video", 2200));
+        platforms.add(new Platform("X (Twitter)", "Microblogging & Threads", 280));
+        platforms.add(new Platform("LinkedIn", "Professional Network", 3000));
+    }
+
+    private void loadOrSeedPlatforms(StringBuilder warnings) throws IOException {
+        platforms.clear();
+        if (!platformsCsvFile.exists()) {
+            seedDefaultPlatformsInMemory();
+            savePlatformsToCsv();
+            return;
+        }
+
+        String content = new String(Files.readAllBytes(platformsCsvFile.toPath()), StandardCharsets.UTF_8);
+        List<List<String>> rows = parseCsvRecords(content);
+        int corruptedLines = 0;
+
+        for (int i = 0; i < rows.size(); i++) {
+            List<String> row = rows.get(i);
+            if (row.isEmpty() || (row.size() == 1 && row.get(0).trim().isEmpty())) {
+                continue;
+            }
+            if (i == 0 && "name".equalsIgnoreCase(row.get(0).trim())) {
+                continue;
+            }
+            if (row.get(0).trim().isEmpty()) {
+                corruptedLines++;
+                continue;
+            }
+            String name = row.get(0).trim();
+            String category = row.size() >= 2 ? row.get(1).trim() : "Social Network";
+            int maxLen = 2200;
+            if (row.size() >= 3) {
+                try {
+                    maxLen = Integer.parseInt(row.get(2).trim());
+                    if (maxLen <= 0) {
+                        maxLen = 2200;
+                    }
+                } catch (NumberFormatException ex) {
+                    maxLen = 2200;
+                }
+            }
+            if (!containsPlatformName(name)) {
+                platforms.add(new Platform(name, category, maxLen));
+            }
+        }
+
+        if (corruptedLines > 0) {
+            warnings.append("Skipped ").append(corruptedLines)
+                    .append(" malformed line(s) in ").append(platformsCsvFile.getName()).append(". ");
+        }
+
+        if (platforms.isEmpty()) {
+            seedDefaultPlatformsInMemory();
+            savePlatformsToCsv();
+        }
+    }
+
+    public LinkedList<Platform> getPlatforms() {
+        return new LinkedList<>(platforms);
+    }
+
+    public String[] getPlatformNames() {
+        String[] names = new String[platforms.size()];
+        int idx = 0;
+        for (Platform platform : platforms) {
+            names[idx++] = platform.getName();
+        }
+        return names;
+    }
+
+    public boolean containsPlatformName(String platformName) {
+        if (platformName == null || platformName.trim().isEmpty()) {
+            return false;
+        }
+        for (Platform existing : platforms) {
+            if (existing.matchesName(platformName)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    public void addPlatform(Platform platform) throws IOException {
+        if (platform == null || platform.getName().trim().isEmpty()) {
+            throw new IllegalArgumentException("Platform name cannot be empty.");
+        }
+        if (containsPlatformName(platform.getName())) {
+            throw new IllegalArgumentException(
+                    "Platform '" + platform.getName().trim() + "' already exists.");
+        }
+        platforms.add(platform);
+        savePlatformsToCsv();
+    }
+
+    public boolean removePlatform(String platformName) throws IOException {
+        if (platformName == null || platformName.trim().isEmpty()) {
+            return false;
+        }
+        if (platforms.size() <= 1) {
+            throw new IllegalStateException(
+                    "At least one social media platform must remain in the system.");
+        }
+        int usageCount = countPostsUsingPlatformGlobal(platformName);
+        if (usageCount > 0) {
+            throw new IllegalStateException(
+                    "Cannot remove '" + platformName + "' because " + usageCount
+                    + " post(s) across the system currently use this platform.");
+        }
+
+        Platform target = null;
+        for (Platform p : platforms) {
+            if (p.matchesName(platformName)) {
+                target = p;
+                break;
+            }
+        }
+        if (target != null) {
+            platforms.remove(target);
+            savePlatformsToCsv();
+            return true;
+        }
+        return false;
+    }
+
 }
