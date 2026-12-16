@@ -455,4 +455,244 @@ public class PostRepository {
         saveUsersToCsv();
     }
 
+    public boolean updateUser(User updatedUser) throws IOException {
+        for (int i = 0; i < users.size(); i++) {
+            User existing = users.get(i);
+            if (existing.getUserId().equalsIgnoreCase(updatedUser.getUserId())) {
+                String oldUsername = existing.getUsername();
+                String newUsername = updatedUser.getUsername();
+
+                // Check username collision if username was changed
+                if (!oldUsername.equalsIgnoreCase(newUsername) && containsUsername(newUsername)) {
+                    throw new IllegalArgumentException("Username '" + newUsername + "' is already used by another account.");
+                }
+
+                userUndoStack.push(existing.copy());
+                userUndoActionStack.push(UndoActionType.EDIT);
+                userUndoIndexStack.push(i);
+
+                existing.restoreFrom(updatedUser);
+
+                // Keep post ownership aligned if username was renamed
+                if (!oldUsername.equalsIgnoreCase(newUsername)) {
+                    for (Post p : posts) {
+                        if (p.isOwnedBy(oldUsername)) {
+                            p.setOwnerUsername(newUsername);
+                        }
+                    }
+                    savePostsToCsv();
+                }
+
+                syncRecentUsersQueue();
+                saveUsersToCsv();
+                return true;
+            }
+        }
+        return false;
+    }
+
+    public boolean deleteUser(String userId) throws IOException {
+        for (int i = 0; i < users.size(); i++) {
+            User existing = users.get(i);
+            if (existing.getUserId().equalsIgnoreCase(userId)) {
+                userUndoStack.push(existing.copy());
+                userUndoActionStack.push(UndoActionType.DELETE);
+                userUndoIndexStack.push(i);
+
+                users.remove(i);
+                syncRecentUsersQueue();
+                saveUsersToCsv();
+                return true;
+            }
+        }
+        return false;
+    }
+
+    public boolean canUndoUserAction() {
+        return !userUndoStack.isEmpty();
+    }
+
+    public String getUserUndoPreviewText() {
+        if (userUndoStack.isEmpty()) {
+            return "Nothing to Undo";
+        }
+        User top = userUndoStack.peek();
+        UndoActionType type = userUndoActionStack.peek();
+        switch (type) {
+            case ADD:
+                return "Undo Add (" + top.getUsername() + ")";
+            case EDIT:
+                return "Undo Edit (" + top.getUsername() + ")";
+            case DELETE:
+                return "Undo Delete (" + top.getUsername() + ")";
+            default:
+                return "Undo Last Action";
+        }
+    }
+
+    public String undoLastUserAction() throws IOException {
+        if (userUndoStack.isEmpty()) {
+            return null;
+        }
+        User snapshot = userUndoStack.pop();
+        UndoActionType type = userUndoActionStack.pop();
+        int idx = userUndoIndexStack.pop();
+
+        String msg;
+        switch (type) {
+            case ADD:
+                users.removeIf(u -> u.getUserId().equalsIgnoreCase(snapshot.getUserId()));
+                syncRecentUsersQueue();
+                msg = "Undid creation of user account '" + snapshot.getUsername() + "'.";
+                break;
+            case EDIT:
+                User target = findInternalUserById(snapshot.getUserId());
+                if (target != null) {
+                    target.restoreFrom(snapshot);
+                } else {
+                    users.add(Math.max(0, Math.min(idx, users.size())), snapshot.copy());
+                }
+                syncRecentUsersQueue();
+                msg = "Restored previous account state for '" + snapshot.getUsername() + "'.";
+                break;
+            case DELETE:
+                users.add(Math.max(0, Math.min(idx, users.size())), snapshot.copy());
+                enqueueRecentUser(snapshot);
+                msg = "Restored deleted user account '" + snapshot.getUsername() + "'.";
+                break;
+            default:
+                return null;
+        }
+        saveUsersToCsv();
+        return msg;
+    }
+
+    /** Binary Search on Users by Exact Username (case-insensitive) after manual Insertion Sort. */
+    public User binarySearchUserByUsername(String targetUsername) {
+        if (targetUsername == null || targetUsername.trim().isEmpty() || users.isEmpty()) {
+            return null;
+        }
+        String needle = targetUsername.trim();
+        ArrayList<User> sorted = sortUsers(users, SortAlgorithm.INSERTION_SORT, UserSortField.USERNAME, true);
+
+        int low = 0;
+        int high = sorted.size() - 1;
+        while (low <= high) {
+            int mid = low + (high - low) / 2;
+            User midUser = sorted.get(mid);
+            int cmp = midUser.getUsername().compareToIgnoreCase(needle);
+            if (cmp == 0) {
+                return midUser.copy();
+            } else if (cmp < 0) {
+                low = mid + 1;
+            } else {
+                high = mid - 1;
+            }
+        }
+        return null;
+    }
+
+    /** Linear Search on Users by Full Name, Username, or Email substring. */
+    public ArrayList<User> linearSearchUsers(String keyword) {
+        if (keyword == null || keyword.trim().isEmpty()) {
+            return getAllUsers();
+        }
+        String needle = keyword.trim().toLowerCase();
+        ArrayList<User> matches = new ArrayList<>();
+        for (User u : users) {
+            if (u.getUsername().toLowerCase().contains(needle)
+                    || u.getFullName().toLowerCase().contains(needle)
+                    || u.getEmail().toLowerCase().contains(needle)) {
+                matches.add(u.copy());
+            }
+        }
+        return matches;
+    }
+
+    /** Filters Users by Role ("All Roles", "USER", "ADMIN") and Status ("All Statuses", "Active", "Suspended"). */
+    public ArrayList<User> filterUsers(List<User> source, String roleFilter, String statusFilter) {
+        ArrayList<User> filtered = new ArrayList<>();
+        boolean checkRole = roleFilter != null && !roleFilter.trim().isEmpty()
+                && !"All Roles".equalsIgnoreCase(roleFilter.trim());
+        boolean checkStatus = statusFilter != null && !statusFilter.trim().isEmpty()
+                && !"All Statuses".equalsIgnoreCase(statusFilter.trim());
+
+        for (User u : source) {
+            if (checkRole && !u.getRole().equalsIgnoreCase(roleFilter.trim())) {
+                continue;
+            }
+            if (checkStatus && !u.getStatus().equalsIgnoreCase(statusFilter.trim())) {
+                continue;
+            }
+            filtered.add(u.copy());
+        }
+        return filtered;
+    }
+
+    /** Manual Insertion Sort, Selection Sort, and Binary Sort for User Accounts. */
+    public ArrayList<User> sortUsers(List<User> input, SortAlgorithm algorithm,
+                                     UserSortField field, boolean ascending) {
+        ArrayList<User> list = new ArrayList<>();
+        if (input != null) {
+            for (User u : input) {
+                list.add(u.copy());
+            }
+        }
+        int n = list.size();
+        SortAlgorithm chosen = algorithm != null ? algorithm : SortAlgorithm.INSERTION_SORT;
+
+        if (chosen == SortAlgorithm.SELECTION_SORT) {
+            for (int i = 0; i < n - 1; i++) {
+                int targetIdx = i;
+                for (int j = i + 1; j < n; j++) {
+                    int cmp = compareUsers(list.get(targetIdx), list.get(j), field);
+                    if (ascending ? (cmp > 0) : (cmp < 0)) {
+                        targetIdx = j;
+                    }
+                }
+                if (targetIdx != i) {
+                    User tmp = list.get(i);
+                    list.set(i, list.get(targetIdx));
+                    list.set(targetIdx, tmp);
+                }
+            }
+        } else if (chosen == SortAlgorithm.BINARY_INSERTION_SORT) {
+            for (int i = 1; i < n; i++) {
+                User key = list.get(i);
+                int low = 0;
+                int high = i - 1;
+                while (low <= high) {
+                    int mid = low + (high - low) / 2;
+                    int cmp = compareUsers(key, list.get(mid), field);
+                    if (ascending ? (cmp < 0) : (cmp > 0)) {
+                        high = mid - 1;
+                    } else {
+                        low = mid + 1;
+                    }
+                }
+                for (int j = i - 1; j >= low; j--) {
+                    list.set(j + 1, list.get(j));
+                }
+                list.set(low, key);
+            }
+        } else {
+            // Manual Insertion Sort
+            for (int i = 1; i < n; i++) {
+                User key = list.get(i);
+                int j = i - 1;
+                while (j >= 0) {
+                    int cmp = compareUsers(list.get(j), key, field);
+                    if (ascending ? (cmp > 0) : (cmp < 0)) {
+                        list.set(j + 1, list.get(j));
+                        j--;
+                    } else {
+                        break;
+                    }
+                }
+                list.set(j + 1, key);
+            }
+        }
+        return list;
+    }
+
 }
