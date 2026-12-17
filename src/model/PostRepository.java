@@ -1178,4 +1178,212 @@ public class PostRepository {
         return message;
     }
 
+    private void refillOwnerQueueFromPosts(String owner) {
+        Queue<Post> ownerQ = getOrCreateOwnerQueue(owner);
+        ownerQ.clear();
+        ArrayList<Post> ownerPosts = new ArrayList<>();
+        for (Post p : posts) {
+            if (p.isOwnedBy(owner)) {
+                ownerPosts.add(p);
+            }
+        }
+        int start = Math.max(0, ownerPosts.size() - MAX_RECENT_QUEUE_SIZE);
+        for (int i = start; i < ownerPosts.size(); i++) {
+            ownerQ.offer(ownerPosts.get(i).copy());
+        }
+        if (owner.equalsIgnoreCase(activePostOwner)) {
+            rebuildActiveRecentQueueForOwner(activePostOwner);
+        }
+    }
+
+    // =========================================================================
+    // 5. USER-SCOPED SEARCH & MANUAL SORTING (INSERTION / SELECTION / BINARY)
+    // =========================================================================
+
+    public Post binarySearchByExactTitle(String targetTitle) {
+        ArrayList<Post> ownerPosts = getAllPosts();
+        if (targetTitle == null || targetTitle.trim().isEmpty() || ownerPosts.isEmpty()) {
+            return null;
+        }
+
+        String normalizedTarget = targetTitle.trim();
+        ArrayList<Post> sortedByTitle = insertionSort(ownerPosts, SortField.TITLE, true);
+
+        int low = 0;
+        int high = sortedByTitle.size() - 1;
+
+        while (low <= high) {
+            int mid = low + (high - low) / 2;
+            Post midPost = sortedByTitle.get(mid);
+            String midTitle = midPost.getTitle() != null ? midPost.getTitle().trim() : "";
+            int comparison = midTitle.compareToIgnoreCase(normalizedTarget);
+
+            if (comparison == 0) {
+                return midPost.copy();
+            } else if (comparison < 0) {
+                low = mid + 1;
+            } else {
+                high = mid - 1;
+            }
+        }
+        return null;
+    }
+
+    public ArrayList<Post> binarySearchByDate(LocalDate targetDate) {
+        ArrayList<Post> results = new ArrayList<>();
+        ArrayList<Post> ownerPosts = getAllPosts();
+        if (targetDate == null || ownerPosts.isEmpty()) {
+            return results;
+        }
+
+        ArrayList<Post> sortedByDate = insertionSort(ownerPosts, SortField.SCHEDULED_DATE, true);
+
+        int low = 0;
+        int high = sortedByDate.size() - 1;
+        int foundIndex = -1;
+
+        while (low <= high) {
+            int mid = low + (high - low) / 2;
+            LocalDate midDate = sortedByDate.get(mid).getScheduledDate();
+            int cmp = midDate.compareTo(targetDate);
+
+            if (cmp == 0) {
+                foundIndex = mid;
+                break;
+            } else if (cmp < 0) {
+                low = mid + 1;
+            } else {
+                high = mid - 1;
+            }
+        }
+
+        if (foundIndex == -1) {
+            return results;
+        }
+
+        int start = foundIndex;
+        while (start > 0 && targetDate.equals(sortedByDate.get(start - 1).getScheduledDate())) {
+            start--;
+        }
+        int end = foundIndex;
+        while (end + 1 < sortedByDate.size() && targetDate.equals(sortedByDate.get(end + 1).getScheduledDate())) {
+            end++;
+        }
+        for (int i = start; i <= end; i++) {
+            results.add(sortedByDate.get(i).copy());
+        }
+        return results;
+    }
+
+    public ArrayList<Post> linearSearchByPartialTitle(String partialTitle) {
+        ArrayList<Post> ownerPosts = getAllPosts();
+        if (partialTitle == null || partialTitle.trim().isEmpty()) {
+            return ownerPosts;
+        }
+
+        ArrayList<Post> matches = new ArrayList<>();
+        String needle = partialTitle.trim().toLowerCase();
+        for (int i = 0; i < ownerPosts.size(); i++) {
+            Post current = ownerPosts.get(i);
+            if (current.getTitle() != null && current.getTitle().toLowerCase().contains(needle)) {
+                matches.add(current.copy());
+            }
+        }
+        return matches;
+    }
+
+    public ArrayList<Post> linearSearchByCaption(String captionKeyword) {
+        ArrayList<Post> ownerPosts = getAllPosts();
+        if (captionKeyword == null || captionKeyword.trim().isEmpty()) {
+            return ownerPosts;
+        }
+
+        ArrayList<Post> matches = new ArrayList<>();
+        String needle = captionKeyword.trim().toLowerCase();
+        for (int i = 0; i < ownerPosts.size(); i++) {
+            Post current = ownerPosts.get(i);
+            if (current.getCaption() != null && current.getCaption().toLowerCase().contains(needle)) {
+                matches.add(current.copy());
+            }
+        }
+        return matches;
+    }
+
+    public ArrayList<Post> linearSearchByDate(LocalDate targetDate) {
+        ArrayList<Post> matches = new ArrayList<>();
+        if (targetDate == null) {
+            return matches;
+        }
+        ArrayList<Post> ownerPosts = getAllPosts();
+        for (int i = 0; i < ownerPosts.size(); i++) {
+            Post current = ownerPosts.get(i);
+            if (targetDate.equals(current.getScheduledDate())) {
+                matches.add(current.copy());
+            }
+        }
+        return matches;
+    }
+
+    public ArrayList<Post> filterByPlatformAndStatus(List<Post> sourcePosts,
+                                                     String platformFilter,
+                                                     String statusFilter) {
+        ArrayList<Post> filtered = new ArrayList<>();
+        if (sourcePosts == null) {
+            return filtered;
+        }
+
+        boolean filterPlatform = platformFilter != null
+                && !platformFilter.trim().isEmpty()
+                && !"All Platforms".equalsIgnoreCase(platformFilter.trim());
+
+        boolean filterStatus = statusFilter != null
+                && !statusFilter.trim().isEmpty()
+                && !"All Statuses".equalsIgnoreCase(statusFilter.trim());
+
+        for (int i = 0; i < sourcePosts.size(); i++) {
+            Post post = sourcePosts.get(i);
+            if (filterPlatform && !post.getPlatform().equalsIgnoreCase(platformFilter.trim())) {
+                continue;
+            }
+            if (filterStatus && !post.getStatus().equalsIgnoreCase(statusFilter.trim())) {
+                continue;
+            }
+            filtered.add(post.copy());
+        }
+        return filtered;
+    }
+
+    public ArrayList<Post> sortPosts(List<Post> inputList,
+                                     SortAlgorithm algorithm,
+                                     SortField field,
+                                     boolean ascending) {
+        SortAlgorithm chosen = algorithm != null ? algorithm : SortAlgorithm.INSERTION_SORT;
+        switch (chosen) {
+            case SELECTION_SORT:
+                return selectionSort(inputList, field, ascending);
+            case BINARY_INSERTION_SORT:
+                return binaryInsertionSort(inputList, field, ascending);
+            case INSERTION_SORT:
+            default:
+                return insertionSort(inputList, field, ascending);
+        }
+    }
+
+    /** Manual Insertion Sort (No Collections.sort). */
+    public ArrayList<Post> insertionSort(List<Post> inputList, SortField field, boolean ascending) {
+        ArrayList<Post> list = copyPostList(inputList);
+        int n = list.size();
+
+        for (int i = 1; i < n; i++) {
+            Post key = list.get(i);
+            int j = i - 1;
+            while (j >= 0 && shouldSwapOrder(list.get(j), key, field, ascending)) {
+                list.set(j + 1, list.get(j));
+                j--;
+            }
+            list.set(j + 1, key);
+        }
+        return list;
+    }
+
 }
