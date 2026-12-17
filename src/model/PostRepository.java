@@ -1386,4 +1386,256 @@ public class PostRepository {
         return list;
     }
 
+    /** Manual Selection Sort (No Collections.sort). */
+    public ArrayList<Post> selectionSort(List<Post> inputList, SortField field, boolean ascending) {
+        ArrayList<Post> list = copyPostList(inputList);
+        int n = list.size();
+
+        for (int i = 0; i < n - 1; i++) {
+            int targetIdx = i;
+            for (int j = i + 1; j < n; j++) {
+                if (shouldSwapOrder(list.get(targetIdx), list.get(j), field, ascending)) {
+                    targetIdx = j;
+                }
+            }
+            if (targetIdx != i) {
+                Post temp = list.get(i);
+                list.set(i, list.get(targetIdx));
+                list.set(targetIdx, temp);
+            }
+        }
+        return list;
+    }
+
+    /** Manual Binary Sort / Binary Insertion Sort (No Collections.sort). */
+    public ArrayList<Post> binaryInsertionSort(List<Post> inputList, SortField field, boolean ascending) {
+        ArrayList<Post> list = copyPostList(inputList);
+        int n = list.size();
+
+        for (int i = 1; i < n; i++) {
+            Post key = list.get(i);
+            int low = 0;
+            int high = i - 1;
+            while (low <= high) {
+                int mid = low + (high - low) / 2;
+                int cmp = comparePosts(key, list.get(mid), field);
+                boolean keyGoesBeforeMid = ascending ? (cmp < 0) : (cmp > 0);
+                if (keyGoesBeforeMid) {
+                    high = mid - 1;
+                } else {
+                    low = mid + 1;
+                }
+            }
+            int insertPos = low;
+            for (int j = i - 1; j >= insertPos; j--) {
+                list.set(j + 1, list.get(j));
+            }
+            list.set(insertPos, key);
+        }
+        return list;
+    }
+
+    private ArrayList<Post> copyPostList(List<Post> inputList) {
+        ArrayList<Post> copy = new ArrayList<>();
+        if (inputList == null) {
+            return copy;
+        }
+        for (Post p : inputList) {
+            copy.add(p.copy());
+        }
+        return copy;
+    }
+
+    private boolean shouldSwapOrder(Post current, Post candidate, SortField field, boolean ascending) {
+        int cmp = comparePosts(current, candidate, field);
+        return ascending ? (cmp > 0) : (cmp < 0);
+    }
+
+    private int comparePosts(Post a, Post b, SortField field) {
+        switch (field) {
+            case SCHEDULED_DATE:
+                LocalDate dateA = a.getScheduledDate();
+                LocalDate dateB = b.getScheduledDate();
+                if (dateA == null && dateB == null) {
+                    return 0;
+                }
+                if (dateA == null) {
+                    return -1;
+                }
+                if (dateB == null) {
+                    return 1;
+                }
+                int dateCmp = dateA.compareTo(dateB);
+                return dateCmp != 0 ? dateCmp : a.getPostId().compareToIgnoreCase(b.getPostId());
+
+            case ENGAGEMENT_SCORE:
+                int scoreCmp = Integer.compare(a.getEngagementScore(), b.getEngagementScore());
+                return scoreCmp != 0 ? scoreCmp : a.getPostId().compareToIgnoreCase(b.getPostId());
+
+            case TITLE:
+            default:
+                String titleA = a.getTitle() != null ? a.getTitle().trim() : "";
+                String titleB = b.getTitle() != null ? b.getTitle().trim() : "";
+                return titleA.compareToIgnoreCase(titleB);
+        }
+    }
+
+    // =========================================================================
+    // 6. USER-ISOLATED DASHBOARD STATISTICS
+    // =========================================================================
+
+    public int getTotalPostsCount() {
+        return countPostsByOwner(activePostOwner);
+    }
+
+    public int getCountByStatus(String status) {
+        if (status == null) {
+            return 0;
+        }
+        int count = 0;
+        for (Post post : posts) {
+            if (post.isOwnedBy(activePostOwner) && status.equalsIgnoreCase(post.getStatus())) {
+                count++;
+            }
+        }
+        return count;
+    }
+
+    public int getScheduledThisWeekCount() {
+        LocalDate today = LocalDate.now();
+        LocalDate weekStart = today.with(TemporalAdjusters.previousOrSame(DayOfWeek.MONDAY));
+        LocalDate weekEnd = today.with(TemporalAdjusters.nextOrSame(DayOfWeek.SUNDAY));
+
+        int count = 0;
+        for (Post post : posts) {
+            LocalDate date = post.getScheduledDate();
+            if (post.isOwnedBy(activePostOwner)
+                    && date != null
+                    && "Scheduled".equalsIgnoreCase(post.getStatus())
+                    && !date.isBefore(weekStart)
+                    && !date.isAfter(weekEnd)) {
+                count++;
+            }
+        }
+        return count;
+    }
+
+    public int getPostsThisMonthCount() {
+        YearMonth currentMonth = YearMonth.from(LocalDate.now());
+        int count = 0;
+        for (Post post : posts) {
+            if (post.isOwnedBy(activePostOwner)
+                    && post.getScheduledDate() != null
+                    && YearMonth.from(post.getScheduledDate()).equals(currentMonth)) {
+                count++;
+            }
+        }
+        return count;
+    }
+
+    public long getTotalEngagementScore() {
+        long sum = 0L;
+        for (Post post : posts) {
+            if (post.isOwnedBy(activePostOwner)) {
+                sum += post.getEngagementScore();
+            }
+        }
+        return sum;
+    }
+
+    public Map<String, Integer> getPlatformDistribution() {
+        Map<String, Integer> distribution = new LinkedHashMap<>();
+        for (Platform platform : platforms) {
+            distribution.put(platform.getName(), 0);
+        }
+        for (Post post : posts) {
+            if (!post.isOwnedBy(activePostOwner)) {
+                continue;
+            }
+            String platName = post.getPlatform();
+            String matchedKey = null;
+            for (String key : distribution.keySet()) {
+                if (key.equalsIgnoreCase(platName)) {
+                    matchedKey = key;
+                    break;
+                }
+            }
+            if (matchedKey != null) {
+                distribution.put(matchedKey, distribution.get(matchedKey) + 1);
+            } else {
+                distribution.put(platName, 1);
+            }
+        }
+        return distribution;
+    }
+
+    /** System-wide platform usage distribution across ALL users (shown on Admin Overview). */
+    public Map<String, Integer> getGlobalPlatformDistribution() {
+        Map<String, Integer> distribution = new LinkedHashMap<>();
+        for (Platform platform : platforms) {
+            distribution.put(platform.getName(), 0);
+        }
+        for (Post post : posts) {
+            String platName = post.getPlatform();
+            String matchedKey = null;
+            for (String key : distribution.keySet()) {
+                if (key.equalsIgnoreCase(platName)) {
+                    matchedKey = key;
+                    break;
+                }
+            }
+            if (matchedKey != null) {
+                distribution.put(matchedKey, distribution.get(matchedKey) + 1);
+            } else {
+                distribution.put(platName, 1);
+            }
+        }
+        return distribution;
+    }
+
+    // =========================================================================
+    // 7. CSV PERSISTENCE
+    // =========================================================================
+
+    private void seedSamplePostsInMemory() {
+        posts.clear();
+        perUserRecentQueues.clear();
+        recentlyAddedQueue.clear();
+
+        LocalDate today = LocalDate.now();
+        LocalDate weekMonday = today.with(TemporalAdjusters.previousOrSame(DayOfWeek.MONDAY));
+
+        ArrayList<Post> samples = new ArrayList<>();
+        samples.add(new Post("PST-1001", "Spring Semester Society Welcome Reel",
+                "Kickstarting the new semester with behind-the-scenes club highlights, committee intros, and free merch giveaways! Join us at Main Atrium, 2 PM.",
+                "Instagram", "Reel", today.minusDays(5), "Published", 1480, "creator"));
+        samples.add(new Post("PST-1002", "Campus Tech Hackathon Teaser",
+                "48 hours, 120 student builders, and prizes worth £2,500. Registration closes Friday — tag your teammates below! \"Build boldly, ship fast.\"",
+                "LinkedIn", "Carousel", weekMonday.plusDays(5), "Scheduled", 0, "creator"));
+        samples.add(new Post("PST-1003", "5 Java Data Structures Explained in 60 Seconds",
+                "Quick visual breakdown of ArrayList, LinkedList, Stack (LIFO), and Queue (FIFO) for CS5003NI revision week.",
+                "TikTok", "Short Video", today.minusDays(2), "Published", 3290, "creator"));
+        samples.add(new Post("PST-1004", "Small Business Artisan Coffee Launch",
+                "New single-origin Nepalese pour-over menu drops this weekend! Show your student ID for 20% off any handcrafted espresso drink.",
+                "Facebook", "Image Post", weekMonday.plusDays(6), "Scheduled", 0, "creator"));
+        samples.add(new Post("PST-1005", "Full Desk Setup & Coding Workflow Tour",
+                "Deep-dive 14-minute walkthrough covering dual-monitor productivity, Ant build automation, mechanical keyboards, and study focus habits.",
+                "YouTube", "Long Video", today.minusDays(10), "Published", 4920, "creator"));
+        samples.add(new Post("PST-1006", "Weekly Product Changelog Thread",
+                "1/6 Shipped dark-navy analytics cards, faster binary search lookups, and CSV export improvements. Here is everything new this week:",
+                "X (Twitter)", "Thread", today.plusDays(3), "Scheduled", 0, "creator"));
+        samples.add(new Post("PST-1007", "Behind the Scenes Acoustic Rehearsal",
+                "Drafting 24-hour story clips from the Music Society's unplugged evening session — awaiting final audio mix approval.",
+                "Instagram", "Story", today.plusDays(7), "Draft", 0, "creator"));
+        samples.add(new Post("PST-1008", "Graduate Internship Q&A Panel Highlights",
+                "Key takeaways from alumni software engineers on technical interviews, portfolio projects, and clean MVC design.",
+                "LinkedIn", "Image Post", today.plusDays(10), "Draft", 0, "creator"));
+
+        for (Post sample : samples) {
+            posts.add(sample);
+            enqueueOwnerPost(sample);
+        }
+        updateNextPostIdSequence();
+    }
+
 }
