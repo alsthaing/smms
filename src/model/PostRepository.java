@@ -1638,4 +1638,215 @@ public class PostRepository {
         updateNextPostIdSequence();
     }
 
+    private void loadOrSeedPosts(StringBuilder warnings) throws IOException {
+        posts.clear();
+        perUserRecentQueues.clear();
+        recentlyAddedQueue.clear();
+
+        if (!postsCsvFile.exists()) {
+            seedSamplePostsInMemory();
+            savePostsToCsv();
+            return;
+        }
+
+        String content;
+        try {
+            content = new String(Files.readAllBytes(postsCsvFile.toPath()), StandardCharsets.UTF_8);
+        } catch (IOException ex) {
+            warnings.append("Could not read ").append(postsCsvFile.getName())
+                    .append(" (").append(ex.getMessage()).append("). Loaded sample records. ");
+            seedSamplePostsInMemory();
+            return;
+        }
+
+        if (content.trim().isEmpty()) {
+            seedSamplePostsInMemory();
+            savePostsToCsv();
+            return;
+        }
+
+        List<List<String>> rows = parseCsvRecords(content);
+        int corruptedCount = 0;
+
+        for (int i = 0; i < rows.size(); i++) {
+            List<String> cols = rows.get(i);
+            if (cols.isEmpty() || (cols.size() == 1 && cols.get(0).trim().isEmpty())) {
+                continue;
+            }
+            if (i == 0 && "postId".equalsIgnoreCase(cols.get(0).trim())) {
+                continue;
+            }
+            if (cols.size() < 8) {
+                corruptedCount++;
+                continue;
+            }
+
+            try {
+                String postId = cols.get(0).trim();
+                String title = cols.get(1).trim();
+                String caption = cols.get(2);
+                String platform = cols.get(3).trim();
+                String contentType = cols.get(4).trim();
+                LocalDate scheduledDate = LocalDate.parse(cols.get(5).trim(), Post.DATE_FORMATTER);
+                String status = cols.get(6).trim();
+                int engagementScore = Integer.parseInt(cols.get(7).trim());
+                String ownerUsername = cols.size() >= 9 && !cols.get(8).trim().isEmpty()
+                        ? cols.get(8).trim().toLowerCase()
+                        : "creator";
+
+                if (postId.isEmpty() || title.isEmpty() || platform.isEmpty()
+                        || contentType.isEmpty() || status.isEmpty() || engagementScore < 0) {
+                    corruptedCount++;
+                    continue;
+                }
+
+                Post loadedPost = new Post(
+                        postId, title, caption, platform, contentType,
+                        scheduledDate, status, engagementScore, ownerUsername
+                );
+                posts.add(loadedPost);
+                enqueueOwnerPost(loadedPost);
+
+                if (!containsPlatformName(platform)) {
+                    platforms.add(new Platform(platform));
+                }
+            } catch (DateTimeParseException | NumberFormatException ex) {
+                corruptedCount++;
+            }
+        }
+
+        if (corruptedCount > 0) {
+            warnings.append("Detected and skipped ").append(corruptedCount)
+                    .append(" corrupted record(s) in ").append(postsCsvFile.getName()).append(".");
+        }
+
+        if (posts.isEmpty() && corruptedCount > 0) {
+            warnings.append(" Restored default sample posts so the application remains usable.");
+            seedSamplePostsInMemory();
+            savePostsToCsv();
+        }
+
+        updateNextPostIdSequence();
+    }
+
+    public String reloadFromCsv() throws IOException {
+        StringBuilder warnings = new StringBuilder();
+        loadOrSeedUsers(warnings);
+        loadOrSeedPlatforms(warnings);
+        loadOrSeedPosts(warnings);
+        rebuildActiveRecentQueueForOwner(activePostOwner);
+        return warnings.length() > 0 ? warnings.toString().trim() : null;
+    }
+
+    public void savePostsToCsv() throws IOException {
+        ensureParentDirectory(postsCsvFile);
+        try (BufferedWriter writer = Files.newBufferedWriter(postsCsvFile.toPath(), StandardCharsets.UTF_8)) {
+            writer.write(POSTS_CSV_HEADER);
+            writer.newLine();
+            for (Post post : posts) {
+                String line = String.join(",",
+                        escapeCsvField(post.getPostId()),
+                        escapeCsvField(post.getTitle()),
+                        escapeCsvField(post.getCaption()),
+                        escapeCsvField(post.getPlatform()),
+                        escapeCsvField(post.getContentType()),
+                        escapeCsvField(post.getFormattedDate()),
+                        escapeCsvField(post.getStatus()),
+                        String.valueOf(post.getEngagementScore()),
+                        escapeCsvField(post.getOwnerUsername())
+                );
+                writer.write(line);
+                writer.newLine();
+            }
+        }
+    }
+
+    public void savePlatformsToCsv() throws IOException {
+        ensureParentDirectory(platformsCsvFile);
+        try (BufferedWriter writer = Files.newBufferedWriter(platformsCsvFile.toPath(), StandardCharsets.UTF_8)) {
+            writer.write(PLATFORMS_CSV_HEADER);
+            writer.newLine();
+            for (Platform platform : platforms) {
+                String line = String.join(",",
+                        escapeCsvField(platform.getName()),
+                        escapeCsvField(platform.getCategory()),
+                        String.valueOf(platform.getMaxCaptionLength())
+                );
+                writer.write(line);
+                writer.newLine();
+            }
+        }
+    }
+
+    public static String escapeCsvField(String value) {
+        if (value == null) {
+            return "";
+        }
+        boolean needsQuotes = value.contains(",")
+                || value.contains("\"")
+                || value.contains("\n")
+                || value.contains("\r");
+        if (!needsQuotes) {
+            return value;
+        }
+        return "\"" + value.replace("\"", "\"\"") + "\"";
+    }
+
+    public static List<List<String>> parseCsvRecords(String csvContent) {
+        List<List<String>> records = new ArrayList<>();
+        if (csvContent == null || csvContent.isEmpty()) {
+            return records;
+        }
+
+        List<String> currentRow = new ArrayList<>();
+        StringBuilder currentField = new StringBuilder();
+        boolean inQuotes = false;
+        int length = csvContent.length();
+
+        for (int i = 0; i < length; i++) {
+            char ch = csvContent.charAt(i);
+
+            if (inQuotes) {
+                if (ch == '"') {
+                    if (i + 1 < length && csvContent.charAt(i + 1) == '"') {
+                        currentField.append('"');
+                        i++;
+                    } else {
+                        inQuotes = false;
+                    }
+                } else {
+                    currentField.append(ch);
+                }
+            } else {
+                if (ch == '"') {
+                    inQuotes = true;
+                } else if (ch == ',') {
+                    currentRow.add(currentField.toString());
+                    currentField.setLength(0);
+                } else if (ch == '\r') {
+                    if (i + 1 < length && csvContent.charAt(i + 1) == '\n') {
+                        i++;
+                    }
+                    currentRow.add(currentField.toString());
+                    currentField.setLength(0);
+                    records.add(currentRow);
+                    currentRow = new ArrayList<>();
+                } else if (ch == '\n') {
+                    currentRow.add(currentField.toString());
+                    currentField.setLength(0);
+                    records.add(currentRow);
+                    currentRow = new ArrayList<>();
+                } else {
+                    currentField.append(ch);
+                }
+            }
+        }
+
+        if (currentField.length() > 0 || !currentRow.isEmpty()) {
+            currentRow.add(currentField.toString());
+            records.add(currentRow);
+        }
+
+        return records;
+    }
 }
