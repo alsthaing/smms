@@ -501,4 +501,266 @@ public class PostController {
         return target;
     }
 
+    public boolean deleteUserByAdmin(String userId, String currentAdminUsername)
+            throws ValidationException, IOException {
+        User target = repository.findUserById(userId);
+        if (target == null) {
+            return false;
+        }
+        if (currentAdminUsername != null && target.getUsername().equalsIgnoreCase(currentAdminUsername)) {
+            throw new ValidationException("You cannot delete your own currently signed-in Administrator account.");
+        }
+        boolean deleted = repository.deleteUser(userId);
+        if (deleted) {
+            notifyListeners();
+        }
+        return deleted;
+    }
+
+    public boolean canUndoUserAction() {
+        return repository.canUndoUserAction();
+    }
+
+    public String getUserUndoPreviewText() {
+        return repository.getUserUndoPreviewText();
+    }
+
+    public String undoLastUserAction() throws IOException {
+        String msg = repository.undoLastUserAction();
+        if (msg != null) {
+            notifyListeners();
+        }
+        return msg;
+    }
+
+    public UserQueryResult executeUserSearchFilterSort(UserSearchMode mode,
+            String rawQuery,
+            String roleFilter,
+            String statusFilter,
+            SortAlgorithm algorithm,
+            UserSortOption sortOption) {
+        long startNanos = System.nanoTime();
+        String query = rawQuery != null ? rawQuery.trim() : "";
+        ArrayList<User> working;
+        StringBuilder summary = new StringBuilder();
+        boolean binaryMiss = false;
+
+        if (query.isEmpty()) {
+            working = repository.getAllUsers();
+            summary.append("All Accounts");
+        } else if (mode == UserSearchMode.EXACT_USERNAME_BINARY) {
+            User match = repository.binarySearchUserByUsername(query);
+            working = new ArrayList<>();
+            if (match != null) {
+                working.add(match);
+                summary.append("Binary Search (Username \"").append(query).append("\"): Found");
+            } else {
+                binaryMiss = true;
+                summary.append("Binary Search (Username \"").append(query).append("\"): Not found");
+            }
+        } else {
+            working = repository.linearSearchUsers(query);
+            summary.append("Linear Search (\"").append(query).append("\")");
+        }
+
+        working = repository.filterUsers(working, roleFilter, statusFilter);
+        if (roleFilter != null && !"All Roles".equalsIgnoreCase(roleFilter)) {
+            summary.append(" - Role: ").append(roleFilter);
+        }
+        if (statusFilter != null && !"All Statuses".equalsIgnoreCase(statusFilter)) {
+            summary.append(" - Status: ").append(statusFilter);
+        }
+
+        SortAlgorithm chosen = algorithm != null ? algorithm : SortAlgorithm.INSERTION_SORT;
+        if (sortOption != null) {
+            if (working.size() > 1) {
+                working = repository.sortUsers(working, chosen, sortOption.getField(), sortOption.isAscending());
+            }
+            summary.append(" - ").append(chosen.getDisplayName()).append(": ").append(sortOption.getLabel());
+        }
+
+        long elapsedMicros = Math.max(1L, (System.nanoTime() - startNanos) / 1000L);
+        summary.append(" (").append(working.size()).append(" account")
+                .append(working.size() == 1 ? "" : "s")
+                .append(" in ").append(elapsedMicros).append(" µs)");
+
+        return new UserQueryResult(working, summary.toString(), binaryMiss, elapsedMicros);
+    }
+
+    // =========================================================================
+    // NON-ADMIN USER DOMAIN: PERSONAL SOCIAL MEDIA POST MANAGEMENT
+    // =========================================================================
+
+    public LocalDate parseAndValidateDate(String rawDate) throws ValidationException {
+        if (rawDate == null || rawDate.trim().isEmpty()) {
+            throw new ValidationException("Scheduled date is required (format: YYYY-MM-DD).");
+        }
+        String trimmed = rawDate.trim();
+        final LocalDate parsed;
+        try {
+            parsed = LocalDate.parse(trimmed, STRICT_DATE_PARSER);
+        } catch (DateTimeParseException ex) {
+            throw new ValidationException(
+                    "Invalid date '" + trimmed + "'. Please enter a valid calendar date in YYYY-MM-DD format (e.g., "
+                            + LocalDate.now().format(Post.DATE_FORMATTER) + ").");
+        }
+
+        int year = parsed.getYear();
+        if (year < MIN_ALLOWED_YEAR || year > MAX_ALLOWED_YEAR) {
+            throw new ValidationException(
+                    "Scheduled date year must be between " + MIN_ALLOWED_YEAR + " and " + MAX_ALLOWED_YEAR + ".");
+        }
+        return parsed;
+    }
+
+    public Post validateAndBuildPost(String postId,
+            String rawTitle,
+            String rawCaption,
+            String platform,
+            String contentType,
+            String rawDate,
+            String status,
+            String rawEngagementScore) throws ValidationException {
+
+        if (rawTitle == null || rawTitle.trim().isEmpty()) {
+            throw new ValidationException("Post Title cannot be empty. Please enter a descriptive title.");
+        }
+        String title = rawTitle.trim();
+        if (title.length() > 150) {
+            throw new ValidationException("Post Title is too long (maximum 150 characters).");
+        }
+
+        if (rawCaption == null || rawCaption.trim().isEmpty()) {
+            throw new ValidationException("Caption cannot be blank. Please write a post caption.");
+        }
+        String caption = rawCaption.trim();
+
+        if (platform == null || platform.trim().isEmpty()) {
+            throw new ValidationException("Please select a target social media platform.");
+        }
+
+        Platform platformMeta = findPlatformByName(platform.trim());
+        if (platformMeta != null && caption.length() > platformMeta.getMaxCaptionLength()) {
+            throw new ValidationException(
+                    "Caption length (" + caption.length() + " characters) exceeds "
+                            + platformMeta.getName() + "'s limit of " + platformMeta.getMaxCaptionLength()
+                            + " characters.");
+        }
+
+        if (contentType == null || contentType.trim().isEmpty()) {
+            throw new ValidationException("Please select a content type.");
+        }
+
+        if (status == null || status.trim().isEmpty()) {
+            throw new ValidationException("Please select a post status (Draft, Scheduled, or Published).");
+        }
+        String cleanStatus = status.trim();
+
+        LocalDate scheduledDate = parseAndValidateDate(rawDate);
+        LocalDate today = LocalDate.now();
+
+        if ("Scheduled".equalsIgnoreCase(cleanStatus) && scheduledDate.isBefore(today)) {
+            throw new ValidationException(
+                    "Invalid Scheduled Date: A post with status 'Scheduled' cannot be set to a past date ("
+                            + scheduledDate.format(Post.DATE_FORMATTER) + "). Please choose today ("
+                            + today.format(Post.DATE_FORMATTER)
+                            + ") or a future date, or change status to 'Draft' or 'Published'.");
+        }
+
+        if ("Published".equalsIgnoreCase(cleanStatus) && scheduledDate.isAfter(today)) {
+            throw new ValidationException(
+                    "Invalid Publication Date: A post marked as 'Published' cannot have a future date ("
+                            + scheduledDate.format(Post.DATE_FORMATTER)
+                            + "). Please choose today or an earlier date, or change status to 'Scheduled'.");
+        }
+
+        if (rawEngagementScore == null || rawEngagementScore.trim().isEmpty()) {
+            throw new ValidationException("Engagement Score is required (enter 0 if unrecorded).");
+        }
+
+        final int engagementScore;
+        try {
+            engagementScore = Integer.parseInt(rawEngagementScore.trim());
+        } catch (NumberFormatException ex) {
+            throw new ValidationException(
+                    "Engagement Score must be a whole number (e.g., 0, 250, 1480). Invalid input: '"
+                            + rawEngagementScore.trim() + "'.");
+        }
+
+        if (engagementScore < 0) {
+            throw new ValidationException(
+                    "Engagement Score cannot be negative (" + engagementScore
+                            + "). Please enter 0 or a positive integer.");
+        }
+
+        String resolvedId = (postId == null || postId.trim().isEmpty())
+                ? repository.previewNextPostId()
+                : postId.trim();
+
+        return new Post(
+                resolvedId,
+                title,
+                caption,
+                platform.trim(),
+                contentType.trim(),
+                scheduledDate,
+                cleanStatus,
+                engagementScore,
+                repository.getActivePostOwner());
+    }
+
+    public String previewNextPostId() {
+        return repository.previewNextPostId();
+    }
+
+    public ArrayList<Post> getAllPosts() {
+        return repository.getAllPosts();
+    }
+
+    public Post getPostById(String postId) {
+        return repository.findPostById(postId);
+    }
+
+    public Post createPost(String rawTitle,
+            String rawCaption,
+            String platform,
+            String contentType,
+            String rawDate,
+            String status,
+            String rawEngagementScore) throws ValidationException, IOException {
+        Post validated = validateAndBuildPost(
+                repository.previewNextPostId(),
+                rawTitle, rawCaption, platform, contentType, rawDate, status, rawEngagementScore);
+        repository.addPost(validated);
+        notifyListeners();
+        return validated;
+    }
+
+    public Post updateExistingPost(String postId,
+            String rawTitle,
+            String rawCaption,
+            String platform,
+            String contentType,
+            String rawDate,
+            String status,
+            String rawEngagementScore) throws ValidationException, IOException {
+        Post validated = validateAndBuildPost(
+                postId,
+                rawTitle, rawCaption, platform, contentType, rawDate, status, rawEngagementScore);
+        boolean updated = repository.updatePost(validated);
+        if (!updated) {
+            throw new ValidationException("Post '" + postId + "' could not be found in your workspace.");
+        }
+        notifyListeners();
+        return validated;
+    }
+
+    public boolean deletePost(String postId) throws IOException {
+        boolean removed = repository.deletePost(postId);
+        if (removed) {
+            notifyListeners();
+        }
+        return removed;
+    }
+
 }
