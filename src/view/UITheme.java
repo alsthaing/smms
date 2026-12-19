@@ -283,4 +283,283 @@ public final class UITheme {
         comboBox.setPreferredSize(new Dimension(175, 36));
     }
 
+    /**
+     * Styles a JTable with the modern clean light header (#F8FAFC), generous 44px
+     * rows,
+     * crisp horizontal dividers, and soft cream/gold row selection highlight.
+     */
+    public static void styleTable(JTable table) {
+        table.setFont(FONT_BODY);
+        table.setForeground(TEXT_PRIMARY);
+        table.setBackground(CARD_WHITE);
+        table.setRowHeight(44);
+        table.setShowHorizontalLines(true);
+        table.setShowVerticalLines(false);
+        table.setGridColor(new Color(241, 245, 249));
+        table.setIntercellSpacing(new Dimension(0, 1));
+        table.setSelectionBackground(GOLD_SOFT_BG);
+        table.setSelectionForeground(TEXT_PRIMARY);
+        table.setFillsViewportHeight(true);
+
+        JTableHeader header = table.getTableHeader();
+        header.setReorderingAllowed(false);
+        header.setPreferredSize(new Dimension(header.getPreferredSize().width, 42));
+        header.setDefaultRenderer(new DefaultTableCellRenderer() {
+            @Override
+            public Component getTableCellRendererComponent(JTable tbl, Object value,
+                    boolean isSelected, boolean hasFocus,
+                    int row, int column) {
+                JLabel lbl = (JLabel) super.getTableCellRendererComponent(
+                        tbl, value, isSelected, hasFocus, row, column);
+                lbl.setBackground(TABLE_HEADER_BG);
+                lbl.setForeground(new Color(51, 65, 85));
+                lbl.setFont(FONT_BOLD);
+                lbl.setOpaque(true);
+                lbl.setBorder(BorderFactory.createCompoundBorder(
+                        BorderFactory.createMatteBorder(0, 0, 1, 0, BORDER_COLOR),
+                        BorderFactory.createEmptyBorder(0, 10, 0, 10)));
+                return lbl;
+            }
+        });
+
+        DefaultTableCellRenderer paddedRenderer = new DefaultTableCellRenderer() {
+            @Override
+            public Component getTableCellRendererComponent(JTable tbl, Object value,
+                    boolean isSelected, boolean hasFocus,
+                    int row, int column) {
+                JLabel lbl = (JLabel) super.getTableCellRendererComponent(
+                        tbl, value, isSelected, hasFocus, row, column);
+                if (isSelected) {
+                    lbl.setBackground(GOLD_SOFT_BG);
+                    lbl.setForeground(TEXT_PRIMARY);
+                } else {
+                    lbl.setBackground(CARD_WHITE);
+                    lbl.setForeground(column == 2 ? TEXT_SECONDARY : TEXT_PRIMARY);
+                }
+                lbl.setBorder(BorderFactory.createEmptyBorder(0, 10, 0, 10));
+                if (value != null) {
+                    lbl.setToolTipText(value.toString());
+                }
+                return lbl;
+            }
+        };
+        table.setDefaultRenderer(Object.class, paddedRenderer);
+    }
+
+    /**
+     * Soft tinted status badge renderer (used on Search & Sort and Home).
+     */
+    public static DefaultTableCellRenderer createStatusBadgeRenderer() {
+        return createStatusBadgeRenderer(false);
+    }
+
+    /**
+     * Status pill renderer supporting either soft pastel pills or vibrant solid
+     * pills (Post Management).
+     */
+    public static DefaultTableCellRenderer createStatusBadgeRenderer(boolean solidStyle) {
+        return new DefaultTableCellRenderer() {
+            private String currentStatus = "";
+            private boolean rowSelected = false;
+
+            @Override
+            public Component getTableCellRendererComponent(JTable tbl, Object value,
+                    boolean isSelected, boolean hasFocus,
+                    int row, int column) {
+                this.currentStatus = value != null ? value.toString() : "";
+                this.rowSelected = isSelected;
+                JComponent wrapper = new JPanel() {
+                    @Override
+                    protected void paintComponent(Graphics g) {
+                        Graphics2D g2 = (Graphics2D) g.create();
+                        g2.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
+
+                        g2.setColor(rowSelected ? GOLD_SOFT_BG : CARD_WHITE);
+                        g2.fillRect(0, 0, getWidth(), getHeight());
+
+                        Color pillBg;
+                        Color pillFg;
+                        if (solidStyle) {
+                            if ("Published".equalsIgnoreCase(currentStatus)) {
+                                pillBg = STATUS_PUBLISHED_SOLID;
+                                pillFg = Color.WHITE;
+                            } else if ("Scheduled".equalsIgnoreCase(currentStatus)) {
+                                pillBg = STATUS_SCHEDULED_SOLID;
+                                pillFg = Color.WHITE;
+                            } else {
+                                pillBg = STATUS_DRAFT_SOLID;
+                                pillFg = TEXT_PRIMARY;
+                            }
+                        } else {
+                            if ("Published".equalsIgnoreCase(currentStatus)) {
+                                pillBg = STATUS_PUBLISHED_BG;
+                                pillFg = STATUS_PUBLISHED_FG;
+                            } else if ("Scheduled".equalsIgnoreCase(currentStatus)) {
+                                pillBg = STATUS_SCHEDULED_BG;
+                                pillFg = STATUS_SCHEDULED_FG;
+                            } else {
+                                pillBg = STATUS_DRAFT_BG;
+                                pillFg = STATUS_DRAFT_FG;
+                            }
+                        }
+
+                        g2.setFont(FONT_BADGE);
+                        FontMetrics fm = g2.getFontMetrics();
+                        int pillW = Math.min(getWidth() - 10, Math.max(76, fm.stringWidth(currentStatus) + 22));
+                        int pillH = 24;
+                        int pillX = (getWidth() - pillW) / 2;
+                        int pillY = (getHeight() - pillH) / 2;
+
+                        g2.setColor(pillBg);
+                        g2.fillRoundRect(pillX, pillY, pillW, pillH, 12, 12);
+
+                        g2.setColor(pillFg);
+                        int textX = pillX + (pillW - fm.stringWidth(currentStatus)) / 2;
+                        int textY = pillY + (pillH - fm.getHeight()) / 2 + fm.getAscent();
+                        g2.drawString(currentStatus, textX, textY);
+                        g2.dispose();
+                    }
+                };
+                wrapper.setOpaque(true);
+                return wrapper;
+            }
+        };
+    }
+
+    public static DefaultTableCellRenderer createRightAlignedRenderer() {
+        return new DefaultTableCellRenderer() {
+            @Override
+            public Component getTableCellRendererComponent(JTable tbl, Object value,
+                    boolean isSelected, boolean hasFocus,
+                    int row, int column) {
+                JLabel lbl = (JLabel) super.getTableCellRendererComponent(
+                        tbl, value, isSelected, hasFocus, row, column);
+                lbl.setHorizontalAlignment(SwingConstants.RIGHT);
+                lbl.setFont(FONT_BOLD);
+                lbl.setBackground(isSelected ? GOLD_SOFT_BG : CARD_WHITE);
+                lbl.setForeground(TEXT_PRIMARY);
+                lbl.setBorder(BorderFactory.createEmptyBorder(0, 10, 0, 16));
+                return lbl;
+            }
+        };
+    }
+
+    // =========================================================================
+    // PLATFORM BRAND COLORS, VECTOR ICONS & USER AVATAR HELPERS
+    // =========================================================================
+
+    public static Color getPlatformBrandColor(String platformName) {
+        if (platformName == null) {
+            return PURPLE_PRIMARY;
+        }
+        String lower = platformName.toLowerCase();
+        if (lower.contains("instagram")) {
+            return new Color(225, 48, 108); // #E1306C
+        }
+        if (lower.contains("facebook")) {
+            return new Color(24, 119, 242); // #1877F2
+        }
+        if (lower.contains("youtube")) {
+            return new Color(239, 14, 14); // #EF0E0E
+        }
+        if (lower.contains("tiktok") || lower.contains("twitter") || lower.equals("x")) {
+            return new Color(15, 17, 21); // #0F1115
+        }
+        if (lower.contains("linkedin")) {
+            return new Color(10, 102, 194); // #0A66C2
+        }
+        return PURPLE_PRIMARY;
+    }
+
+    /**
+     * Creates a circular user monogram avatar component with customizable ring
+     * color.
+     */
+    public static JComponent createUserAvatar(String fullName, int size) {
+        return createUserAvatar(fullName, size, GOLD_PRIMARY);
+    }
+
+    public static JComponent createUserAvatar(String fullName, int size, Color ringColor) {
+        String initials = extractInitials(fullName);
+        JComponent avatar = new JComponent() {
+            @Override
+            protected void paintComponent(Graphics g) {
+                Graphics2D g2 = (Graphics2D) g.create();
+                g2.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
+                g2.setColor(NAVY_SURFACE);
+                g2.fillOval(0, 0, size - 1, size - 1);
+                g2.setColor(ringColor);
+                g2.setStroke(new BasicStroke(1.8f));
+                g2.drawOval(1, 1, size - 3, size - 3);
+                g2.setFont(new Font(FONT_FAMILY, Font.BOLD, Math.max(10, size / 3 + 1)));
+                FontMetrics fm = g2.getFontMetrics();
+                g2.setColor(Color.WHITE);
+                g2.drawString(initials,
+                        (size - fm.stringWidth(initials)) / 2,
+                        (size - fm.getHeight()) / 2 + fm.getAscent());
+                g2.dispose();
+            }
+        };
+        avatar.setPreferredSize(new Dimension(size, size));
+        avatar.setMinimumSize(new Dimension(size, size));
+        avatar.setMaximumSize(new Dimension(size, size));
+        return avatar;
+    }
+
+    private static String extractInitials(String name) {
+        if (name == null || name.trim().isEmpty()) {
+            return "U";
+        }
+        String[] parts = name.trim().split("\\s+");
+        if (parts.length == 1) {
+            return parts[0].substring(0, Math.min(2, parts[0].length())).toUpperCase();
+        }
+        return (parts[0].substring(0, 1) + parts[parts.length - 1].substring(0, 1)).toUpperCase();
+    }
+
+    /**
+     * Paints a smooth mini sparkline curve with an accent dot at the endpoint (for
+     * KPI cards).
+     */
+    public static void paintMiniSparkline(Graphics2D g2, int x, int y, int w, int h,
+            double[] points, Color lineColor) {
+        if (points == null || points.length < 2) {
+            return;
+        }
+        g2.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
+        int n = points.length;
+        float stepX = (float) w / (n - 1);
+
+        Path2D.Float path = new Path2D.Float();
+        float[] px = new float[n];
+        float[] py = new float[n];
+        for (int i = 0; i < n; i++) {
+            px[i] = x + i * stepX;
+            py[i] = y + (float) ((1.0 - points[i]) * h);
+        }
+
+        path.moveTo(px[0], py[0]);
+        for (int i = 0; i < n - 1; i++) {
+            float midX = (px[i] + px[i + 1]) / 2f;
+            path.curveTo(midX, py[i], midX, py[i + 1], px[i + 1], py[i + 1]);
+        }
+
+        // Soft vertical gradient fill under curve
+        Path2D.Float fill = (Path2D.Float) path.clone();
+        fill.lineTo(px[n - 1], y + h);
+        fill.lineTo(px[0], y + h);
+        fill.closePath();
+        g2.setPaint(
+                new GradientPaint(x, y, new Color(lineColor.getRed(), lineColor.getGreen(), lineColor.getBlue(), 45),
+                        x, y + h, new Color(lineColor.getRed(), lineColor.getGreen(), lineColor.getBlue(), 0)));
+        g2.fill(fill);
+
+        // Crisp curve stroke
+        g2.setColor(lineColor);
+        g2.setStroke(new BasicStroke(2.2f, BasicStroke.CAP_ROUND, BasicStroke.JOIN_ROUND));
+        g2.draw(path);
+
+        // Endpoint dot
+        g2.fillOval((int) px[n - 1] - 3, (int) py[n - 1] - 3, 7, 7);
+    }
 }
