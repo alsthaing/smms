@@ -763,4 +763,255 @@ public class PostController {
         return removed;
     }
 
+    public boolean canUndo() {
+        return repository.canUndo();
+    }
+
+    public String getUndoPreviewText() {
+        return repository.getUndoPreviewText();
+    }
+
+    public String undoLastAction() throws IOException {
+        String summary = repository.undoLastAction();
+        if (summary != null) {
+            notifyListeners();
+        }
+        return summary;
+    }
+
+    public String refreshFromStorage() throws IOException {
+        String warning = repository.reloadFromCsv();
+        notifyListeners();
+        return warning;
+    }
+
+    // =========================================================================
+    // PLATFORM ACCESS & MANAGEMENT (LinkedList<Platform>)
+    // =========================================================================
+
+    public LinkedList<Platform> getPlatforms() {
+        return repository.getPlatforms();
+    }
+
+    public String[] getPlatformNames() {
+        return repository.getPlatformNames();
+    }
+
+    public Platform findPlatformByName(String name) {
+        if (name == null) {
+            return null;
+        }
+        for (Platform p : repository.getPlatforms()) {
+            if (p.matchesName(name)) {
+                return p;
+            }
+        }
+        return null;
+    }
+
+    public int countPostsUsingPlatform(String platformName) {
+        return repository.countPostsUsingPlatformGlobal(platformName);
+    }
+
+    public Platform addPlatform(String rawName, String rawCategory, String rawMaxLength)
+            throws ValidationException, IOException {
+        if (rawName == null || rawName.trim().isEmpty()) {
+            throw new ValidationException("Platform name cannot be empty.");
+        }
+        String cleanName = rawName.trim();
+        if (cleanName.length() > 40) {
+            throw new ValidationException("Platform name is too long (maximum 40 characters).");
+        }
+        if (repository.containsPlatformName(cleanName)) {
+            throw new ValidationException(
+                    "Duplicate platform rejected: '" + cleanName + "' already exists in the platform list.");
+        }
+
+        String cleanCategory = (rawCategory == null || rawCategory.trim().isEmpty())
+                ? "Social Network"
+                : rawCategory.trim();
+
+        int maxCaptionLength = 2200;
+        if (rawMaxLength != null && !rawMaxLength.trim().isEmpty()) {
+            try {
+                maxCaptionLength = Integer.parseInt(rawMaxLength.trim());
+            } catch (NumberFormatException ex) {
+                throw new ValidationException(
+                        "Maximum caption length must be a valid positive integer (e.g., 280, 2200, 5000).");
+            }
+            if (maxCaptionLength < 20 || maxCaptionLength > 100000) {
+                throw new ValidationException(
+                        "Maximum caption length must be between 20 and 100,000 characters.");
+            }
+        }
+
+        Platform created = new Platform(cleanName, cleanCategory, maxCaptionLength);
+        try {
+            repository.addPlatform(created);
+        } catch (IllegalArgumentException ex) {
+            throw new ValidationException(ex.getMessage());
+        }
+        notifyListeners();
+        return created;
+    }
+
+    public void removePlatform(String platformName) throws ValidationException, IOException {
+        if (platformName == null || platformName.trim().isEmpty()) {
+            throw new ValidationException("Please select a platform to remove.");
+        }
+        try {
+            boolean removed = repository.removePlatform(platformName.trim());
+            if (!removed) {
+                throw new ValidationException("Platform '" + platformName + "' was not found.");
+            }
+        } catch (IllegalStateException ex) {
+            throw new ValidationException(ex.getMessage());
+        }
+        notifyListeners();
+    }
+
+    // =========================================================================
+    // NON-ADMIN USER POST SEARCH, FILTERING & MANUAL SORTING
+    // =========================================================================
+
+    public QueryResult executeSearchFilterSort(SearchMode mode,
+            String rawQuery,
+            String platformFilter,
+            String statusFilter,
+            SortAlgorithm sortAlgorithm,
+            SortOption sortOption) throws ValidationException {
+        long startNanos = System.nanoTime();
+        String query = rawQuery != null ? rawQuery.trim() : "";
+        ArrayList<Post> workingResults;
+        StringBuilder summary = new StringBuilder();
+        boolean binaryNotFound = false;
+
+        if (query.isEmpty()) {
+            workingResults = repository.getAllPosts();
+            summary.append("My Posts");
+        } else {
+            switch (mode) {
+                case EXACT_TITLE_BINARY:
+                    Post exactMatch = repository.binarySearchByExactTitle(query);
+                    workingResults = new ArrayList<>();
+                    if (exactMatch != null) {
+                        workingResults.add(exactMatch);
+                        summary.append("Binary Search (Title): Match found");
+                    } else {
+                        binaryNotFound = true;
+                        summary.append("Binary Search (Title): No exact match for \"").append(query).append("\"");
+                    }
+                    break;
+
+                case DATE_BINARY:
+                    LocalDate binaryDate = parseAndValidateDate(query);
+                    workingResults = repository.binarySearchByDate(binaryDate);
+                    if (workingResults.isEmpty()) {
+                        binaryNotFound = true;
+                        summary.append("Binary Search (Date ").append(binaryDate.format(Post.DATE_FORMATTER))
+                                .append("): No match");
+                    } else {
+                        summary.append("Binary Search (Date ").append(binaryDate.format(Post.DATE_FORMATTER))
+                                .append(")");
+                    }
+                    break;
+
+                case PARTIAL_TITLE_LINEAR:
+                    workingResults = repository.linearSearchByPartialTitle(query);
+                    summary.append("Linear Search (Title \"").append(query).append("\")");
+                    break;
+
+                case CAPTION_LINEAR:
+                    workingResults = repository.linearSearchByCaption(query);
+                    summary.append("Linear Search (Caption \"").append(query).append("\")");
+                    break;
+
+                case DATE_LINEAR:
+                    LocalDate searchDate = parseAndValidateDate(query);
+                    workingResults = repository.linearSearchByDate(searchDate);
+                    summary.append("Linear Search (Date ").append(searchDate.format(Post.DATE_FORMATTER)).append(")");
+                    break;
+
+                default:
+                    workingResults = repository.getAllPosts();
+                    break;
+            }
+        }
+
+        boolean hasPlatformFilter = platformFilter != null
+                && !"All Platforms".equalsIgnoreCase(platformFilter.trim())
+                && !platformFilter.trim().isEmpty();
+        boolean hasStatusFilter = statusFilter != null
+                && !"All Statuses".equalsIgnoreCase(statusFilter.trim())
+                && !statusFilter.trim().isEmpty();
+
+        if (hasPlatformFilter || hasStatusFilter) {
+            workingResults = repository.filterByPlatformAndStatus(workingResults, platformFilter, statusFilter);
+            if (hasPlatformFilter) {
+                summary.append(" - Platform: ").append(platformFilter);
+            }
+            if (hasStatusFilter) {
+                summary.append(" - Status: ").append(statusFilter);
+            }
+        }
+
+        SortAlgorithm chosenAlgo = sortAlgorithm != null ? sortAlgorithm : SortAlgorithm.INSERTION_SORT;
+        if (sortOption != null) {
+            if (workingResults.size() > 1) {
+                workingResults = repository.sortPosts(
+                        workingResults,
+                        chosenAlgo,
+                        sortOption.getField(),
+                        sortOption.isAscending());
+            }
+            summary.append(" - ").append(chosenAlgo.getDisplayName()).append(": ").append(sortOption.getLabel());
+        }
+
+        long elapsedMicros = Math.max(1L, (System.nanoTime() - startNanos) / 1000L);
+        summary.append(" (").append(workingResults.size()).append(" result")
+                .append(workingResults.size() == 1 ? "" : "s")
+                .append(" in ").append(elapsedMicros).append(" µs)");
+
+        return new QueryResult(workingResults, summary.toString(), binaryNotFound, elapsedMicros);
+    }
+
+    // =========================================================================
+    // NON-ADMIN USER PERSONAL DASHBOARD METRICS
+    // =========================================================================
+
+    public int getTotalPostsCount() {
+        return repository.getTotalPostsCount();
+    }
+
+    public int getDraftPostsCount() {
+        return repository.getCountByStatus("Draft");
+    }
+
+    public int getScheduledPostsCount() {
+        return repository.getCountByStatus("Scheduled");
+    }
+
+    public int getPublishedPostsCount() {
+        return repository.getCountByStatus("Published");
+    }
+
+    public int getScheduledThisWeekCount() {
+        return repository.getScheduledThisWeekCount();
+    }
+
+    public int getPostsThisMonthCount() {
+        return repository.getPostsThisMonthCount();
+    }
+
+    public long getTotalEngagementScore() {
+        return repository.getTotalEngagementScore();
+    }
+
+    public Map<String, Integer> getPlatformDistribution() {
+        return repository.getPlatformDistribution();
+    }
+
+    public ArrayList<Post> getRecentlyAddedQueuePosts() {
+        return repository.getRecentlyAddedQueueSnapshot();
+    }
 }
