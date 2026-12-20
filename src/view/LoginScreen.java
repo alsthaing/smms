@@ -271,4 +271,141 @@ public class LoginScreen extends JFrame {
         return container;
     }
 
+    private void attemptLogin() {
+        String username = usernameField.getText();
+        String password = new String(passwordField.getPassword());
+
+        try {
+            User authenticated = controller.authenticate(username, password);
+            if (authenticated.isAdmin()) {
+                AdminDashboard adminConsole = new AdminDashboard(controller, authenticated);
+                adminConsole.setVisible(true);
+            } else {
+                UserDashboard userStudio = new UserDashboard(controller, authenticated);
+                userStudio.setVisible(true);
+            }
+            dispose();
+        } catch (ValidationException ex) {
+            JOptionPane.showMessageDialog(
+                    this,
+                    ex.getMessage(),
+                    "Sign In Failed",
+                    JOptionPane.ERROR_MESSAGE);
+        }
+    }
+
+    private void openRegisterUserDialog() {
+        JDialog dialog = new JDialog(this, "Register New Social Media User Account",
+                JDialog.ModalityType.APPLICATION_MODAL);
+        dialog.setSize(470, 450);
+        dialog.setResizable(false);
+        dialog.setLocationRelativeTo(this);
+
+        JPanel root = new JPanel(new BorderLayout());
+        root.setBackground(UITheme.BG_CANVAS);
+
+        JPanel header = new JPanel(new BorderLayout());
+        header.setBackground(UITheme.NAVY_DARK);
+        header.setBorder(BorderFactory.createEmptyBorder(14, 20, 14, 20));
+        JLabel title = new JLabel("Create New User Account");
+        title.setFont(UITheme.FONT_SECTION);
+        title.setForeground(UITheme.GOLD_PRIMARY);
+        JLabel sub = new JLabel("Starts with your own clean, empty social media workspace (0 posts)");
+        sub.setFont(UITheme.FONT_SMALL);
+        sub.setForeground(new Color(203, 213, 225));
+        header.add(title, BorderLayout.NORTH);
+        header.add(sub, BorderLayout.SOUTH);
+        root.add(header, BorderLayout.NORTH);
+
+        JPanel form = UITheme.createCardPanel(16, 20, 16, 20);
+        form.setLayout(new GridBagLayout());
+        GridBagConstraints gbc = new GridBagConstraints();
+        gbc.insets = new Insets(6, 6, 6, 6);
+        gbc.fill = GridBagConstraints.HORIZONTAL;
+
+        JTextField fullNameField = new JTextField();
+        UITheme.styleTextField(fullNameField);
+
+        JTextField newUsernameField = new JTextField();
+        UITheme.styleTextField(newUsernameField);
+
+        JTextField emailField = new JTextField();
+        UITheme.styleTextField(emailField);
+
+        JPasswordField newPasswordField = new JPasswordField();
+        UITheme.styleTextField(newPasswordField);
+
+        JTextField joinedYearField = new JTextField("2026");
+        UITheme.styleTextField(joinedYearField);
+
+        addRegRow(form, gbc, 0, "Full Name *", fullNameField);
+        addRegRow(form, gbc, 1, "Username *", newUsernameField);
+        addRegRow(form, gbc, 2, "Email Address *", emailField);
+        addRegRow(form, gbc, 3, "Password (min 6) *", newPasswordField);
+        addRegRow(form, gbc, 4, "Joining Year (YYYY) *", joinedYearField);
+
+        JPanel wrap = new JPanel(new BorderLayout());
+        wrap.setBackground(UITheme.BG_CANVAS);
+        wrap.setBorder(BorderFactory.createEmptyBorder(14, 16, 14, 16));
+        wrap.add(form, BorderLayout.CENTER);
+        root.add(wrap, BorderLayout.CENTER);
+
+        JPanel footer = new JPanel(new java.awt.FlowLayout(java.awt.FlowLayout.RIGHT, 10, 10));
+        footer.setBackground(UITheme.CARD_WHITE);
+        footer.setBorder(BorderFactory.createMatteBorder(1, 0, 0, 0, UITheme.BORDER_COLOR));
+
+        JButton cancelBtn = UITheme.createOutlineButton("Cancel");
+        cancelBtn.addActionListener(e -> dialog.dispose());
+
+        JButton createBtn = UITheme.createPrimaryButton("Register & Sign In");
+        createBtn.setPreferredSize(new Dimension(160, 36));
+        createBtn.addActionListener(e -> {
+            try {
+                User created = controller.registerNewUser(
+                        fullNameField.getText(),
+                        newUsernameField.getText(),
+                        emailField.getText(),
+                        new String(newPasswordField.getPassword()),
+                        joinedYearField.getText());
+                dialog.dispose();
+                UserDashboard freshWorkspace = new UserDashboard(controller, created);
+                freshWorkspace.setVisible(true);
+                dispose();
+            } catch (ValidationException ex) {
+                JOptionPane.showMessageDialog(
+                        dialog,
+                        ex.getMessage(),
+                        "Registration Validation Error",
+                        JOptionPane.ERROR_MESSAGE);
+            } catch (IOException ex) {
+                JOptionPane.showMessageDialog(
+                        dialog,
+                        "Could not save user account:\n" + ex.getMessage(),
+                        "Storage I/O Error",
+                        JOptionPane.ERROR_MESSAGE);
+            }
+        });
+
+        footer.add(cancelBtn);
+        footer.add(createBtn);
+        root.add(footer, BorderLayout.SOUTH);
+
+        dialog.setContentPane(root);
+        dialog.setVisible(true);
+    }
+
+    private static void addRegRow(JPanel panel, GridBagConstraints gbc, int row,
+            String labelText, JTextField field) {
+        gbc.gridy = row;
+        gbc.gridx = 0;
+        gbc.weightx = 0.0;
+        JLabel lbl = new JLabel(labelText);
+        lbl.setFont(UITheme.FONT_BOLD);
+        lbl.setForeground(UITheme.TEXT_PRIMARY);
+        panel.add(lbl, gbc);
+
+        gbc.gridx = 1;
+        gbc.weightx = 1.0;
+        panel.add(field, gbc);
+    }
 }
