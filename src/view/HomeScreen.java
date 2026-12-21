@@ -190,4 +190,257 @@ public class HomeScreen extends JPanel {
         return card;
     }
 
+    private JPanel buildBottomSplitSection() {
+        JPanel split = new JPanel(new GridLayout(1, 2, 18, 0));
+        split.setOpaque(false);
+
+        // Left Card: Recently Added Posts (FIFO Queue<Post>)
+        JPanel recentCard = UITheme.createCardPanel(18, 20, 16, 20);
+        recentCard.setLayout(new BorderLayout(0, 12));
+
+        JPanel recentHeader = new JPanel(new BorderLayout());
+        recentHeader.setOpaque(false);
+
+        JLabel recentHeading = new JLabel("Recently Added Posts");
+        recentHeading.setFont(UITheme.FONT_SECTION);
+        recentHeading.setForeground(UITheme.TEXT_PRIMARY);
+
+        JLabel viewAllLink = new JLabel("View All  →");
+        viewAllLink.setFont(UITheme.FONT_BOLD);
+        viewAllLink.setForeground(UITheme.TEXT_PRIMARY);
+        viewAllLink.setCursor(Cursor.getPredefinedCursor(Cursor.HAND_CURSOR));
+        viewAllLink.addMouseListener(new MouseAdapter() {
+            @Override
+            public void mouseClicked(MouseEvent e) {
+                navigate(NavTarget.POST_MANAGEMENT);
+            }
+        });
+
+        recentHeader.add(recentHeading, BorderLayout.WEST);
+        recentHeader.add(viewAllLink, BorderLayout.EAST);
+        recentCard.add(recentHeader, BorderLayout.NORTH);
+
+        recentQueueListContainer = new ViewportWidthPanel();
+        recentQueueListContainer.setBackground(UITheme.CARD_WHITE);
+        recentQueueListContainer.setLayout(new BoxLayout(recentQueueListContainer, BoxLayout.Y_AXIS));
+
+        JScrollPane recentScroll = new JScrollPane(recentQueueListContainer);
+        recentScroll.setBorder(BorderFactory.createEmptyBorder());
+        recentScroll.setHorizontalScrollBarPolicy(JScrollPane.HORIZONTAL_SCROLLBAR_NEVER);
+        recentScroll.getViewport().setBackground(UITheme.CARD_WHITE);
+        recentCard.add(recentScroll, BorderLayout.CENTER);
+
+        // Right Card: Platform Distribution
+        JPanel distCard = UITheme.createCardPanel(18, 20, 16, 20);
+        distCard.setLayout(new BorderLayout(0, 14));
+
+        JLabel distHeading = new JLabel("Platform Distribution");
+        distHeading.setFont(UITheme.FONT_SECTION);
+        distHeading.setForeground(UITheme.TEXT_PRIMARY);
+        distCard.add(distHeading, BorderLayout.NORTH);
+
+        platformBarsContainer = new ViewportWidthPanel();
+        platformBarsContainer.setBackground(UITheme.CARD_WHITE);
+        platformBarsContainer.setLayout(new BoxLayout(platformBarsContainer, BoxLayout.Y_AXIS));
+
+        JScrollPane distScroll = new JScrollPane(platformBarsContainer);
+        distScroll.setBorder(BorderFactory.createEmptyBorder());
+        distScroll.setHorizontalScrollBarPolicy(JScrollPane.HORIZONTAL_SCROLLBAR_NEVER);
+        distScroll.getViewport().setBackground(UITheme.CARD_WHITE);
+        distCard.add(distScroll, BorderLayout.CENTER);
+
+        split.add(recentCard);
+        split.add(distCard);
+        return split;
+    }
+
+    public final void refreshDashboard() {
+        int total = controller.getTotalPostsCount();
+        int drafts = controller.getDraftPostsCount();
+        int scheduled = controller.getScheduledPostsCount();
+        int published = controller.getPublishedPostsCount();
+        int thisWeek = controller.getScheduledThisWeekCount();
+        long engagement = controller.getTotalEngagementScore();
+
+        totalPostsValue.setText(String.valueOf(total));
+        draftPostsValue.setText(String.valueOf(drafts));
+        scheduledPostsValue.setText(String.valueOf(scheduled));
+        publishedPostsValue.setText(String.valueOf(published));
+        weeklyScheduledValue.setText(String.valueOf(thisWeek));
+        String engFormatted = String.format("%,d", engagement);
+        totalEngagementValue.setText(engFormatted);
+        totalEngagementBadge.setText(engFormatted);
+
+        rebuildRecentQueuePanel();
+        rebuildPlatformDistributionPanel(total);
+
+        revalidate();
+        repaint();
+    }
+
+    private void rebuildRecentQueuePanel() {
+        recentQueueListContainer.removeAll();
+        ArrayList<Post> queueSnapshot = controller.getRecentlyAddedQueuePosts();
+
+        if (queueSnapshot.isEmpty()) {
+            JLabel emptyLbl = new JLabel("No posts in your workspace yet. Click '+ Create Post' to get started.");
+            emptyLbl.setFont(UITheme.FONT_BODY);
+            emptyLbl.setForeground(UITheme.TEXT_SECONDARY);
+            emptyLbl.setBorder(BorderFactory.createEmptyBorder(24, 4, 24, 4));
+            recentQueueListContainer.add(emptyLbl);
+            return;
+        }
+
+        int size = queueSnapshot.size();
+        for (int i = size - 1; i >= 0; i--) {
+            Post post = queueSnapshot.get(i);
+            recentQueueListContainer.add(createRecentPostRow(post, i > 0));
+        }
+    }
+
+    private JPanel createRecentPostRow(Post post, boolean showBottomDivider) {
+        JPanel row = new JPanel(new BorderLayout(12, 0));
+        row.setBackground(UITheme.CARD_WHITE);
+        row.setBorder(BorderFactory.createCompoundBorder(
+                showBottomDivider ? BorderFactory.createMatteBorder(0, 0, 1, 0, new Color(241, 245, 249))
+                        : BorderFactory.createEmptyBorder(),
+                BorderFactory.createEmptyBorder(11, 2, 11, 4)));
+        row.setMaximumSize(new Dimension(Integer.MAX_VALUE, 66));
+
+        // Center Title + Metadata
+        JPanel center = new JPanel();
+        center.setOpaque(false);
+        center.setLayout(new BoxLayout(center, BoxLayout.Y_AXIS));
+
+        JLabel title = new JLabel(post.getTitle());
+        title.setFont(UITheme.FONT_BOLD);
+        title.setForeground(UITheme.TEXT_PRIMARY);
+        title.setMaximumSize(new Dimension(Integer.MAX_VALUE, 20));
+
+        JLabel meta = new JLabel(post.getPlatform() + " - " + post.getContentType() + " - "
+                + post.getFormattedDate());
+        meta.setFont(UITheme.FONT_SMALL);
+        meta.setForeground(UITheme.TEXT_SECONDARY);
+        meta.setMaximumSize(new Dimension(Integer.MAX_VALUE, 18));
+
+        center.add(title);
+        center.add(Box.createVerticalStrut(3));
+        center.add(meta);
+
+        // Right Status Pill
+        JPanel right = new JPanel(new FlowLayout(FlowLayout.RIGHT, 0, 8));
+        right.setOpaque(false);
+        right.add(createMiniStatusPill(post.getStatus()));
+
+        row.add(center, BorderLayout.CENTER);
+        row.add(right, BorderLayout.EAST);
+        return row;
+    }
+
+    private JLabel createMiniStatusPill(String status) {
+        if ("Published".equalsIgnoreCase(status)) {
+            return createSoftPillLabel(status, UITheme.STATUS_PUBLISHED_BG, UITheme.STATUS_PUBLISHED_FG);
+        } else if ("Scheduled".equalsIgnoreCase(status)) {
+            return createSoftPillLabel(status, UITheme.STATUS_SCHEDULED_BG, UITheme.STATUS_SCHEDULED_FG);
+        }
+        return createSoftPillLabel(status, UITheme.STATUS_DRAFT_BG, UITheme.STATUS_DRAFT_FG);
+    }
+
+    private JLabel createSoftPillLabel(String text, Color bg, Color fg) {
+        JLabel pill = new JLabel(text) {
+            @Override
+            protected void paintComponent(Graphics g) {
+                Graphics2D g2 = (Graphics2D) g.create();
+                g2.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
+                g2.setColor(bg);
+                g2.fillRoundRect(0, 0, getWidth(), getHeight(), 12, 12);
+                g2.setFont(getFont());
+                g2.setColor(fg);
+                FontMetrics fm = g2.getFontMetrics();
+                int x = (getWidth() - fm.stringWidth(getText())) / 2;
+                int y = (getHeight() - fm.getHeight()) / 2 + fm.getAscent();
+                g2.drawString(getText(), x, y);
+                g2.dispose();
+            }
+        };
+        pill.setFont(UITheme.FONT_BADGE);
+        pill.setOpaque(false);
+        int w = Math.max(66, pill.getFontMetrics(UITheme.FONT_BADGE).stringWidth(text) + 22);
+        pill.setPreferredSize(new Dimension(w, 24));
+        return pill;
+    }
+
+    private void rebuildPlatformDistributionPanel(int totalPosts) {
+        platformBarsContainer.removeAll();
+        Map<String, Integer> dist = controller.getPlatformDistribution();
+
+        int idx = 0;
+        int totalEntries = dist.size();
+        for (Map.Entry<String, Integer> entry : dist.entrySet()) {
+            String platformName = entry.getKey();
+            int count = entry.getValue();
+            double ratio = totalPosts > 0 ? (double) count / totalPosts : 0.0;
+            int percentage = (int) Math.round(ratio * 100.0);
+            idx++;
+
+            platformBarsContainer.add(createPlatformStatRow(platformName, count, percentage, idx < totalEntries));
+        }
+    }
+
+    private JPanel createPlatformStatRow(String platform, int count, int pct, boolean showBottomDivider) {
+        JPanel row = new JPanel(new BorderLayout(12, 0));
+        row.setBackground(UITheme.CARD_WHITE);
+        row.setBorder(BorderFactory.createCompoundBorder(
+                showBottomDivider ? BorderFactory.createMatteBorder(0, 0, 1, 0, new Color(241, 245, 249))
+                        : BorderFactory.createEmptyBorder(),
+                BorderFactory.createEmptyBorder(13, 4, 13, 4)));
+        row.setMaximumSize(new Dimension(Integer.MAX_VALUE, 50));
+
+        JLabel nameLbl = new JLabel(platform);
+        nameLbl.setFont(new Font(UITheme.FONT_FAMILY, Font.BOLD, 15));
+        nameLbl.setForeground(UITheme.TEXT_PRIMARY);
+
+        JLabel statLbl = new JLabel(count + (count == 1 ? " post" : " posts") + "  -  " + pct + "%");
+        statLbl.setFont(new Font(UITheme.FONT_FAMILY, Font.BOLD, 15));
+        statLbl.setForeground(UITheme.TEXT_PRIMARY);
+
+        row.add(nameLbl, BorderLayout.WEST);
+        row.add(statLbl, BorderLayout.EAST);
+        return row;
+    }
+
+    private void navigate(NavTarget target) {
+        if (navigationHandler != null) {
+            navigationHandler.accept(target);
+        }
+    }
+
+    private static class ViewportWidthPanel extends JPanel implements Scrollable {
+        private static final long serialVersionUID = 1L;
+
+        @Override
+        public Dimension getPreferredScrollableViewportSize() {
+            return getPreferredSize();
+        }
+
+        @Override
+        public int getScrollableUnitIncrement(Rectangle visibleRect, int orientation, int direction) {
+            return 16;
+        }
+
+        @Override
+        public int getScrollableBlockIncrement(Rectangle visibleRect, int orientation, int direction) {
+            return 64;
+        }
+
+        @Override
+        public boolean getScrollableTracksViewportWidth() {
+            return true;
+        }
+
+        @Override
+        public boolean getScrollableTracksViewportHeight() {
+            return false;
+        }
+    }
 }
