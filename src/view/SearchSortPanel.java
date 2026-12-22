@@ -284,4 +284,210 @@ public class SearchSortPanel extends JPanel {
         return card;
     }
 
+    private JPanel buildResultsTableCard() {
+        JPanel tableCard = UITheme.createCardPanel(6, 6, 6, 6);
+        tableCard.setLayout(new BorderLayout());
+
+        String[] columns = {
+                "Post ID",
+                "Post Title",
+                "Caption",
+                "Platform",
+                "Content Type",
+                "Scheduled Date",
+                "Status",
+                "Engagement Score"
+        };
+
+        resultsTableModel = new DefaultTableModel(columns, 0) {
+            @Override
+            public boolean isCellEditable(int row, int column) {
+                return false;
+            }
+        };
+
+        resultsTable = new JTable(resultsTableModel);
+        resultsTable.setSelectionMode(ListSelectionModel.SINGLE_SELECTION);
+        UITheme.styleTable(resultsTable);
+
+        resultsTable.getColumnModel().getColumn(0).setMinWidth(88);
+        resultsTable.getColumnModel().getColumn(0).setPreferredWidth(90);
+        resultsTable.getColumnModel().getColumn(1).setPreferredWidth(170);
+        resultsTable.getColumnModel().getColumn(2).setPreferredWidth(185);
+        resultsTable.getColumnModel().getColumn(3).setPreferredWidth(100);
+        resultsTable.getColumnModel().getColumn(4).setPreferredWidth(128);
+        resultsTable.getColumnModel().getColumn(5).setPreferredWidth(138);
+        resultsTable.getColumnModel().getColumn(6).setPreferredWidth(105);
+        resultsTable.getColumnModel().getColumn(7).setPreferredWidth(160);
+
+        resultsTable.getColumnModel().getColumn(6).setCellRenderer(UITheme.createStatusBadgeRenderer(false));
+        resultsTable.getColumnModel().getColumn(7).setCellRenderer(UITheme.createRightAlignedRenderer());
+
+        resultsTable.addMouseListener(new MouseAdapter() {
+            @Override
+            public void mouseClicked(MouseEvent e) {
+                if (e.getClickCount() == 2 && resultsTable.getSelectedRow() >= 0) {
+                    inspectSelectedPost();
+                }
+            }
+        });
+
+        JScrollPane scroll = new JScrollPane(resultsTable);
+        scroll.setColumnHeaderView(resultsTable.getTableHeader());
+        scroll.setBorder(BorderFactory.createEmptyBorder());
+        scroll.getViewport().setBackground(UITheme.CARD_WHITE);
+
+        tableCard.add(scroll, BorderLayout.CENTER);
+        return tableCard;
+    }
+
+    private JLabel createMutedLabel(String text) {
+        JLabel lbl = new JLabel(text);
+        lbl.setFont(UITheme.FONT_SMALL);
+        lbl.setForeground(UITheme.TEXT_SECONDARY);
+        return lbl;
+    }
+
+    private void updateQueryPlaceholderHint() {
+        SearchMode selected = (SearchMode) searchModeCombo.getSelectedItem();
+        if (selected == SearchMode.DATE_LINEAR || selected == SearchMode.DATE_BINARY) {
+            searchQueryField.setToolTipText("Enter scheduled date in YYYY-MM-DD format (e.g., 2026-12-26)");
+        } else if (selected == SearchMode.EXACT_TITLE_BINARY) {
+            searchQueryField.setToolTipText("Enter exact full post title (case-insensitive Binary Search)");
+        } else if (selected == SearchMode.CAPTION_LINEAR) {
+            searchQueryField.setToolTipText("Enter keyword or phrase to search inside post captions");
+        } else {
+            searchQueryField.setToolTipText("Enter partial title keyword (case-insensitive Linear Search)");
+        }
+    }
+
+    public void setQuickQueryAndRun(String query) {
+        searchQueryField.setText(query != null ? query : "");
+        searchModeCombo.setSelectedItem(SearchMode.PARTIAL_TITLE_LINEAR);
+        executeQuery(false);
+    }
+
+    public void refreshPlatformFilterItems() {
+        if (platformFilterCombo == null) {
+            return;
+        }
+        suppressFilterEvents = true;
+        try {
+            String previousSelection = (String) platformFilterCombo.getSelectedItem();
+            String[] names = controller.getPlatformNames();
+            String[] items = new String[names.length + 1];
+            items[0] = "All Platforms";
+            System.arraycopy(names, 0, items, 1, names.length);
+
+            platformFilterCombo.setModel(new DefaultComboBoxModel<>(items));
+            if (previousSelection != null) {
+                for (String item : items) {
+                    if (item.equalsIgnoreCase(previousSelection)) {
+                        platformFilterCombo.setSelectedItem(item);
+                        return;
+                    }
+                }
+            }
+            platformFilterCombo.setSelectedIndex(0);
+        } finally {
+            suppressFilterEvents = false;
+        }
+    }
+
+    public void focusSearchField() {
+        searchQueryField.requestFocusInWindow();
+        searchQueryField.selectAll();
+    }
+
+    public void resetFiltersAndSort() {
+        suppressFilterEvents = true;
+        try {
+            searchQueryField.setText("");
+            searchModeCombo.setSelectedIndex(0);
+            if (platformFilterCombo.getItemCount() > 0) {
+                platformFilterCombo.setSelectedIndex(0);
+            }
+            if (statusFilterCombo.getItemCount() > 0) {
+                statusFilterCombo.setSelectedIndex(0);
+            }
+            activeSortOption = null;
+        } finally {
+            suppressFilterEvents = false;
+        }
+        executeQuery(false);
+    }
+
+    public final void executeQuery(boolean showUserDialogOnNotFoundOrError) {
+        if (resultsTableModel == null) {
+            return;
+        }
+        SearchMode mode = (SearchMode) searchModeCombo.getSelectedItem();
+        String query = searchQueryField.getText();
+        String platform = (String) platformFilterCombo.getSelectedItem();
+        String status = (String) statusFilterCombo.getSelectedItem();
+        SortAlgorithm algorithm = (SortAlgorithm) sortAlgorithmCombo.getSelectedItem();
+
+        try {
+            QueryResult result = controller.executeSearchFilterSort(
+                    mode, query, platform, status, algorithm, activeSortOption);
+            queryStatusLabel.setText("●  " + result.getSummaryMessage());
+            queryStatusLabel.setForeground(new Color(161, 98, 7));
+            populateResultsTable(result.getPosts());
+
+            if (showUserDialogOnNotFoundOrError && result.isBinarySearchNotFound()) {
+                JOptionPane.showMessageDialog(
+                        this,
+                        "Binary Search completed in " + result.getElapsedMicros() + " µs:\n"
+                                + "No exact match found for \"" + query.trim() + "\".\n\n"
+                                + "Tip: Switch to 'Partial Title (Linear Search)' to match keywords.",
+                        "Binary Search — No Exact Match",
+                        JOptionPane.INFORMATION_MESSAGE);
+            }
+        } catch (ValidationException ex) {
+            if (showUserDialogOnNotFoundOrError) {
+                JOptionPane.showMessageDialog(
+                        this,
+                        ex.getMessage(),
+                        "Search Validation Error",
+                        JOptionPane.WARNING_MESSAGE);
+            }
+        }
+    }
+
+    private void populateResultsTable(ArrayList<Post> posts) {
+        resultsTableModel.setRowCount(0);
+        for (Post post : posts) {
+            String singleLineCaption = post.getCaption() != null
+                    ? post.getCaption().replace('\n', ' ').replace('\r', ' ')
+                    : "";
+            resultsTableModel.addRow(new Object[] {
+                    post.getPostId(),
+                    post.getTitle(),
+                    singleLineCaption,
+                    post.getPlatform(),
+                    post.getContentType(),
+                    post.getFormattedDate(),
+                    post.getStatus(),
+                    String.format("%,d", post.getEngagementScore())
+            });
+        }
+    }
+
+    private void inspectSelectedPost() {
+        int row = resultsTable.getSelectedRow();
+        if (row < 0) {
+            JOptionPane.showMessageDialog(
+                    this,
+                    "Select a post row from the Search & Sort results table to view its full details.",
+                    "No Result Selected",
+                    JOptionPane.INFORMATION_MESSAGE);
+            return;
+        }
+        String postId = resultsTableModel.getValueAt(row, 0).toString();
+        Post post = controller.getPostById(postId);
+        if (post != null) {
+            Window owner = SwingUtilities.getWindowAncestor(this);
+            PostFormDialog.showPostDetailsDialog(owner, post);
+        }
+    }
 }
