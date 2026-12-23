@@ -177,4 +177,157 @@ public class PlatformManagementPanel extends JPanel {
         return card;
     }
 
+    private JPanel buildPlatformTableCard() {
+        JPanel card = UITheme.createCardPanel(14, 16, 12, 16);
+        card.setLayout(new BorderLayout(0, 12));
+
+        JPanel topBar = new JPanel(new BorderLayout());
+        topBar.setOpaque(false);
+
+        JLabel tblTitle = new JLabel("Registered Platforms");
+        tblTitle.setFont(UITheme.FONT_SECTION);
+        tblTitle.setForeground(UITheme.TEXT_PRIMARY);
+
+        JButton removeBtn = UITheme.createDangerOutlineButton("Remove Selected Platform");
+        removeBtn.setPreferredSize(new Dimension(205, 36));
+        removeBtn.addActionListener(e -> handleRemoveSelectedPlatform());
+
+        topBar.add(tblTitle, BorderLayout.WEST);
+        topBar.add(removeBtn, BorderLayout.EAST);
+        card.add(topBar, BorderLayout.NORTH);
+
+        String[] columns = {
+                "LinkedList Node #",
+                "Platform Name",
+                "Audience & Content Focus",
+                "Max Caption Length",
+                "System Posts"
+        };
+        tableModel = new DefaultTableModel(columns, 0) {
+            @Override
+            public boolean isCellEditable(int row, int column) {
+                return false;
+            }
+        };
+
+        platformTable = new JTable(tableModel);
+        platformTable.setSelectionMode(ListSelectionModel.SINGLE_SELECTION);
+        UITheme.styleTable(platformTable);
+        platformTable.getColumnModel().getColumn(0).setPreferredWidth(120);
+        platformTable.getColumnModel().getColumn(1).setPreferredWidth(190);
+        platformTable.getColumnModel().getColumn(2).setPreferredWidth(250);
+        platformTable.getColumnModel().getColumn(3).setPreferredWidth(155);
+        platformTable.getColumnModel().getColumn(4).setPreferredWidth(130);
+        platformTable.getColumnModel().getColumn(3).setCellRenderer(UITheme.createRightAlignedRenderer());
+        platformTable.getColumnModel().getColumn(4).setCellRenderer(UITheme.createRightAlignedRenderer());
+
+        JScrollPane scrollPane = new JScrollPane(platformTable);
+        scrollPane.setColumnHeaderView(platformTable.getTableHeader());
+        scrollPane.setBorder(BorderFactory.createEmptyBorder());
+        scrollPane.getViewport().setBackground(UITheme.CARD_WHITE);
+        card.add(scrollPane, BorderLayout.CENTER);
+
+        return card;
+    }
+
+    private JLabel createMutedLabel(String text) {
+        JLabel lbl = new JLabel(text);
+        lbl.setFont(UITheme.FONT_SMALL);
+        lbl.setForeground(UITheme.TEXT_SECONDARY);
+        return lbl;
+    }
+
+    public final void refreshPlatformTable() {
+        tableModel.setRowCount(0);
+        LinkedList<Platform> platforms = controller.getPlatforms();
+
+        int nodeIdx = 0;
+        for (Platform platform : platforms) {
+            int postCount = controller.countPostsUsingPlatform(platform.getName());
+            tableModel.addRow(new Object[] {
+                    "Node [" + nodeIdx + "]",
+                    platform.getName(),
+                    platform.getCategory(),
+                    String.format("%,d chars", platform.getMaxCaptionLength()),
+                    postCount
+            });
+            nodeIdx++;
+        }
+
+        countSummaryBadge.setText(platforms.size() + " Active Platform" + (platforms.size() == 1 ? "" : "s"));
+    }
+
+    private void handleAddPlatform() {
+        try {
+            Platform created = controller.addPlatform(
+                    nameField.getText(),
+                    categoryField.getText(),
+                    maxLengthField.getText());
+            nameField.setText("");
+            categoryField.setText("Social Network");
+            maxLengthField.setText("2200");
+            JOptionPane.showMessageDialog(
+                    this,
+                    "Platform '" + created.getName()
+                            + "' added to LinkedList<Platform> and is now available across all workspaces.",
+                    "Platform Added",
+                    JOptionPane.INFORMATION_MESSAGE);
+        } catch (ValidationException ex) {
+            JOptionPane.showMessageDialog(
+                    this,
+                    ex.getMessage(),
+                    "Platform Validation Error",
+                    JOptionPane.ERROR_MESSAGE);
+        } catch (IOException ex) {
+            JOptionPane.showMessageDialog(
+                    this,
+                    "Failed to save platforms CSV:\n" + ex.getMessage(),
+                    "Storage Error",
+                    JOptionPane.ERROR_MESSAGE);
+        }
+    }
+
+    private void handleRemoveSelectedPlatform() {
+        int selectedRow = platformTable.getSelectedRow();
+        if (selectedRow < 0) {
+            JOptionPane.showMessageDialog(
+                    this,
+                    "Please select a platform row from the table first.",
+                    "No Platform Selected",
+                    JOptionPane.WARNING_MESSAGE);
+            return;
+        }
+
+        String platformName = tableModel.getValueAt(selectedRow, 1).toString();
+        int confirm = JOptionPane.showConfirmDialog(
+                this,
+                "Are you sure you want to remove platform '" + platformName + "' from the system?",
+                "Confirm Platform Removal",
+                JOptionPane.YES_NO_OPTION,
+                JOptionPane.QUESTION_MESSAGE);
+        if (confirm != JOptionPane.YES_OPTION) {
+            return;
+        }
+
+        try {
+            controller.removePlatform(platformName);
+            JOptionPane.showMessageDialog(
+                    this,
+                    "Platform '" + platformName + "' was removed from LinkedList<Platform>.",
+                    "Platform Removed",
+                    JOptionPane.INFORMATION_MESSAGE);
+        } catch (ValidationException ex) {
+            JOptionPane.showMessageDialog(
+                    this,
+                    ex.getMessage(),
+                    "Cannot Remove Platform",
+                    JOptionPane.WARNING_MESSAGE);
+        } catch (IOException ex) {
+            JOptionPane.showMessageDialog(
+                    this,
+                    "Failed to update platforms CSV:\n" + ex.getMessage(),
+                    "Storage Error",
+                    JOptionPane.ERROR_MESSAGE);
+        }
+    }
 }
