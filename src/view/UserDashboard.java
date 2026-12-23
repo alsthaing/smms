@@ -467,4 +467,204 @@ public class UserDashboard extends JFrame {
     // PAGE 4: SUPPORTED SOCIAL MEDIA PLATFORMS GUIDE (IMAGE 5 CARD GRID DESIGN)
     // =========================================================================
 
+    private JPanel buildSupportedPlatformsCardPage() {
+        JPanel page = new JPanel(new BorderLayout());
+        page.setBackground(UITheme.BG_CANVAS);
+
+        // Clean White Header Bar
+        JPanel topBar = new JPanel(new BorderLayout(16, 0));
+        topBar.setBackground(UITheme.CARD_WHITE);
+        topBar.setBorder(BorderFactory.createCompoundBorder(
+                BorderFactory.createMatteBorder(0, 0, 1, 0, UITheme.BORDER_COLOR),
+                BorderFactory.createEmptyBorder(14, 24, 14, 24)));
+
+        JPanel titles = new JPanel();
+        titles.setOpaque(false);
+        titles.setLayout(new BoxLayout(titles, BoxLayout.Y_AXIS));
+
+        JLabel heading = new JLabel("Supported Social Media Platforms Guide");
+        heading.setFont(UITheme.FONT_TITLE);
+        heading.setForeground(UITheme.TEXT_PRIMARY);
+
+        titles.add(heading);
+        titles.add(Box.createVerticalStrut(3));
+
+        topBar.add(titles, BorderLayout.CENTER);
+        page.add(topBar, BorderLayout.NORTH);
+
+        // 3-Column Brand Card Grid inside ScrollPane
+        platformCardsGrid = new JPanel(new GridLayout(0, 3, 20, 20));
+        platformCardsGrid.setBackground(UITheme.BG_CANVAS);
+
+        JPanel gridPadding = new JPanel(new BorderLayout());
+        gridPadding.setBackground(UITheme.BG_CANVAS);
+        gridPadding.setBorder(BorderFactory.createEmptyBorder(22, 24, 22, 24));
+        gridPadding.add(platformCardsGrid, BorderLayout.NORTH);
+
+        JScrollPane scroll = new JScrollPane(gridPadding);
+        scroll.setBorder(BorderFactory.createEmptyBorder());
+        scroll.setHorizontalScrollBarPolicy(JScrollPane.HORIZONTAL_SCROLLBAR_NEVER);
+        scroll.getViewport().setBackground(UITheme.BG_CANVAS);
+        page.add(scroll, BorderLayout.CENTER);
+
+        return page;
+    }
+
+    private void rebuildPlatformCards() {
+        platformCardsGrid.removeAll();
+        LinkedList<Platform> platforms = controller.getPlatforms();
+        Map<String, Integer> myDist = controller.getPlatformDistribution();
+        int index = 1;
+        for (Platform platform : platforms) {
+            int myCount = myDist.getOrDefault(platform.getName(), 0);
+            platformCardsGrid.add(createBrandPlatformCard(platform, index, myCount));
+            index++;
+        }
+
+        platformCardsGrid.revalidate();
+        platformCardsGrid.repaint();
+    }
+
+    private JPanel createBrandPlatformCard(Platform platform, int numberIndex, int myPostCount) {
+        Color brandColor = UITheme.getPlatformBrandColor(platform.getName());
+
+        JPanel card = new JPanel(new BorderLayout()) {
+            @Override
+            protected void paintComponent(Graphics g) {
+                Graphics2D g2 = (Graphics2D) g.create();
+                g2.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
+                g2.setColor(UITheme.CARD_WHITE);
+                g2.fillRoundRect(0, 0, getWidth() - 1, getHeight() - 1, 16, 16);
+                g2.setColor(UITheme.BORDER_COLOR);
+                g2.drawRoundRect(0, 0, getWidth() - 1, getHeight() - 1, 16, 16);
+                g2.dispose();
+            }
+        };
+        card.setOpaque(false);
+        card.setPreferredSize(new Dimension(280, 290));
+
+        // Top Brand-Colored Banner
+        JPanel banner = new JPanel() {
+            @Override
+            protected void paintComponent(Graphics g) {
+                Graphics2D g2 = (Graphics2D) g.create();
+                g2.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
+                int w = getWidth();
+                int h = getHeight();
+                if (platform.getName().toLowerCase().contains("instagram")) {
+                    g2.setPaint(new GradientPaint(0, 0, new Color(225, 48, 108),
+                            w, h, new Color(214, 36, 118)));
+                } else {
+                    g2.setColor(brandColor);
+                }
+                // Rounded top corners, flat bottom edge
+                g2.fillRoundRect(1, 1, w - 2, h + 14, 16, 16);
+                g2.fillRect(1, h - 10, w - 2, 10);
+                g2.dispose();
+            }
+        };
+        banner.setOpaque(false);
+        banner.setPreferredSize(new Dimension(280, 36));
+        card.add(banner, BorderLayout.NORTH);
+
+        // Card Body Content
+        JPanel content = new JPanel();
+        content.setOpaque(false);
+        content.setLayout(new BoxLayout(content, BoxLayout.Y_AXIS));
+        content.setBorder(BorderFactory.createEmptyBorder(16, 18, 16, 18));
+
+        // Name + #Index Row
+        JPanel nameRow = new JPanel(new BorderLayout());
+        nameRow.setOpaque(false);
+        nameRow.setAlignmentX(LEFT_ALIGNMENT);
+        nameRow.setMaximumSize(new Dimension(Integer.MAX_VALUE, 28));
+        JLabel nameLbl = new JLabel(platform.getName());
+        nameLbl.setFont(new Font(UITheme.FONT_FAMILY, Font.BOLD, 18));
+        nameLbl.setForeground(UITheme.TEXT_PRIMARY);
+        JLabel idxLbl = new JLabel("#" + numberIndex);
+        idxLbl.setFont(new Font(UITheme.FONT_FAMILY, Font.BOLD, 14));
+        idxLbl.setForeground(UITheme.TEXT_SECONDARY);
+        nameRow.add(nameLbl, BorderLayout.WEST);
+        nameRow.add(idxLbl, BorderLayout.EAST);
+
+        JPanel divider = new JPanel();
+        divider.setBackground(new Color(241, 245, 249));
+        divider.setMaximumSize(new Dimension(Integer.MAX_VALUE, 1));
+        divider.setPreferredSize(new Dimension(100, 1));
+        divider.setAlignmentX(LEFT_ALIGNMENT);
+
+        JLabel focusKey = createCardMutedKey("Audience & Content Focus");
+        JLabel focusVal = new JLabel(platform.getCategory());
+        focusVal.setFont(UITheme.FONT_BODY);
+        focusVal.setForeground(UITheme.TEXT_PRIMARY);
+        focusVal.setAlignmentX(LEFT_ALIGNMENT);
+
+        JLabel limitKey = createCardMutedKey("Max Caption Limit");
+        JLabel limitVal = new JLabel(String.format("%,d chars", platform.getMaxCaptionLength()));
+        limitVal.setFont(UITheme.FONT_BOLD);
+        limitVal.setForeground(UITheme.TEXT_PRIMARY);
+        limitVal.setAlignmentX(LEFT_ALIGNMENT);
+
+        // Bottom Row: My Posts on Platform + Active Gold Badge
+        JPanel bottomRow = new JPanel(new BorderLayout());
+        bottomRow.setOpaque(false);
+        bottomRow.setAlignmentX(LEFT_ALIGNMENT);
+        bottomRow.setMaximumSize(new Dimension(Integer.MAX_VALUE, 42));
+
+        JPanel postsStack = new JPanel();
+        postsStack.setOpaque(false);
+        postsStack.setLayout(new BoxLayout(postsStack, BoxLayout.Y_AXIS));
+        JLabel postsKey = createCardMutedKey("My Posts on Platform");
+        JLabel postsVal = new JLabel(myPostCount + (myPostCount == 1 ? " post" : " posts"));
+        postsVal.setFont(UITheme.FONT_BOLD);
+        postsVal.setForeground(UITheme.TEXT_PRIMARY);
+        postsStack.add(postsKey);
+        postsStack.add(Box.createVerticalStrut(2));
+        postsStack.add(postsVal);
+
+        JLabel activePill = new JLabel("Active") {
+            @Override
+            protected void paintComponent(Graphics g) {
+                Graphics2D g2 = (Graphics2D) g.create();
+                g2.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
+                g2.setColor(UITheme.GOLD_SOFT_BG);
+                g2.fillRoundRect(0, 0, getWidth() - 1, getHeight() - 1, 12, 12);
+                g2.setColor(UITheme.GOLD_SOFT_BORDER);
+                g2.drawRoundRect(0, 0, getWidth() - 1, getHeight() - 1, 12, 12);
+                g2.setFont(getFont());
+                g2.setColor(UITheme.GOLD_BADGE_FG);
+                FontMetrics fm = g2.getFontMetrics();
+                g2.drawString(getText(), (getWidth() - fm.stringWidth(getText())) / 2,
+                        (getHeight() - fm.getHeight()) / 2 + fm.getAscent());
+                g2.dispose();
+            }
+        };
+        activePill.setFont(UITheme.FONT_BADGE);
+        activePill.setPreferredSize(new Dimension(60, 24));
+
+        JPanel pillWrap = new JPanel(new FlowLayout(FlowLayout.RIGHT, 0, 12));
+        pillWrap.setOpaque(false);
+        pillWrap.add(activePill);
+
+        bottomRow.add(postsStack, BorderLayout.WEST);
+        bottomRow.add(pillWrap, BorderLayout.EAST);
+
+        content.add(nameRow);
+        content.add(Box.createVerticalStrut(10));
+        content.add(divider);
+        content.add(Box.createVerticalStrut(12));
+        content.add(focusKey);
+        content.add(Box.createVerticalStrut(2));
+        content.add(focusVal);
+        content.add(Box.createVerticalStrut(12));
+        content.add(limitKey);
+        content.add(Box.createVerticalStrut(2));
+        content.add(limitVal);
+        content.add(Box.createVerticalGlue());
+        content.add(bottomRow);
+
+        card.add(content, BorderLayout.CENTER);
+        return card;
+    }
+
 }
