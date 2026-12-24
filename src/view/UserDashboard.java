@@ -667,4 +667,178 @@ public class UserDashboard extends JFrame {
         return card;
     }
 
+    private JLabel createCardMutedKey(String text) {
+        JLabel lbl = new JLabel(text);
+        lbl.setFont(new Font(UITheme.FONT_FAMILY, Font.PLAIN, 11));
+        lbl.setForeground(UITheme.TEXT_SECONDARY);
+        lbl.setAlignmentX(LEFT_ALIGNMENT);
+        return lbl;
+    }
+
+    // =========================================================================
+    // FOOTER & LIVE DATA UPDATES
+    // =========================================================================
+
+    private JPanel buildFooterBar() {
+        JPanel footer = new JPanel(new BorderLayout());
+        footer.setBackground(UITheme.CARD_WHITE);
+        footer.setBorder(BorderFactory.createCompoundBorder(
+                BorderFactory.createMatteBorder(1, 0, 0, 0, UITheme.BORDER_COLOR),
+                BorderFactory.createEmptyBorder(8, 24, 8, 24)));
+
+        footerStatusLabel = new JLabel(
+                "Private Social Media Workspace (@" + loggedInUser.getUsername() + ") - Auto-save enabled");
+        footerStatusLabel.setFont(UITheme.FONT_SMALL);
+        footerStatusLabel.setForeground(UITheme.TEXT_SECONDARY);
+
+        footer.add(footerStatusLabel, BorderLayout.WEST);
+        return footer;
+    }
+
+    private void refreshAllViews() {
+        homeScreen.refreshDashboard();
+        populatePostTable();
+        searchSortPanel.refreshPlatformFilterItems();
+        searchSortPanel.executeQuery(false);
+        rebuildPlatformCards();
+        updateSidebarDataStructures();
+    }
+
+    private void populatePostTable() {
+        String selectedId = getSelectedPostId();
+        postTableModel.setRowCount(0);
+        ArrayList<Post> myPosts = controller.getAllPosts();
+        int rowToSelect = -1;
+        int displayedCount = 0;
+
+        for (Post post : myPosts) {
+            String singleLineCaption = post.getCaption() != null
+                    ? post.getCaption().replace('\n', ' ').replace('\r', ' ')
+                    : "";
+            postTableModel.addRow(new Object[] {
+                    post.getPostId(),
+                    post.getTitle(),
+                    singleLineCaption,
+                    post.getPlatform(),
+                    post.getContentType(),
+                    post.getFormattedDate(),
+                    post.getStatus(),
+                    String.format("%,d", post.getEngagementScore())
+            });
+            if (selectedId != null && selectedId.equalsIgnoreCase(post.getPostId())) {
+                rowToSelect = displayedCount;
+            }
+            displayedCount++;
+        }
+
+        if (rowToSelect >= 0) {
+            postTable.setRowSelectionInterval(rowToSelect, rowToSelect);
+        }
+
+        postInventorySummaryLabel.setText(String.format(
+                "Total: %d  -  Draft: %d  -  Scheduled: %d  -  Published: %d  -  This Month: %d",
+                controller.getTotalPostsCount(),
+                controller.getDraftPostsCount(),
+                controller.getScheduledPostsCount(),
+                controller.getPublishedPostsCount(),
+                controller.getPostsThisMonthCount()));
+
+        if (displayedCount == 0) {
+            postShowingCountLabel.setText("Showing 0 items");
+        } else {
+            postShowingCountLabel.setText("Showing 1–" + displayedCount + " of " + myPosts.size() + " items");
+        }
+    }
+
+    private void updateSidebarDataStructures() {
+        undoButton.setToolTipText(controller.getUndoPreviewText());
+    }
+
+    private String getSelectedPostId() {
+        int row = postTable.getSelectedRow();
+        if (row < 0 || row >= postTableModel.getRowCount()) {
+            return null;
+        }
+        Object val = postTableModel.getValueAt(row, 0);
+        return val != null ? val.toString() : null;
+    }
+
+    private void handleHomeShortcut(NavTarget target) {
+        switch (target) {
+            case ADD_POST:
+                openAddPostDialog();
+                break;
+            case POST_MANAGEMENT:
+                switchTab(CARD_POSTS, navPostsBtn);
+                break;
+            case SEARCH_SORT:
+                switchTab(CARD_SEARCH_SORT, navSearchSortBtn);
+                SwingUtilities.invokeLater(() -> searchSortPanel.focusSearchField());
+                break;
+            case PLATFORM_MANAGEMENT:
+                switchTab(CARD_PLATFORMS, navPlatformsBtn);
+                break;
+            default:
+                break;
+        }
+    }
+
+    private void switchTab(String card, GoldSidebarNavButton activeBtn) {
+        cardLayout.show(cardContainer, card);
+        navHomeBtn.setActive(activeBtn == navHomeBtn);
+        navPostsBtn.setActive(activeBtn == navPostsBtn);
+        navSearchSortBtn.setActive(activeBtn == navSearchSortBtn);
+        navPlatformsBtn.setActive(activeBtn == navPlatformsBtn);
+    }
+
+    public void showHomeView() {
+        switchTab(CARD_HOME, navHomeBtn);
+    }
+
+    public void showPostManagementView() {
+        switchTab(CARD_POSTS, navPostsBtn);
+    }
+
+    public void showSearchSortView() {
+        switchTab(CARD_SEARCH_SORT, navSearchSortBtn);
+    }
+
+    public void showPlatformsGuideView() {
+        switchTab(CARD_PLATFORMS, navPlatformsBtn);
+    }
+
+    private void openAddPostDialog() {
+        PostFormDialog dialog = new PostFormDialog(this, controller, null, false);
+        dialog.setVisible(true);
+        Post created = dialog.getSavedPost();
+        if (created != null) {
+            footerStatusLabel.setText("Created post " + created.getPostId()
+                    + " (\"" + created.getTitle() + "\") - Auto-saved");
+        }
+    }
+
+    private void openEditSelectedPostDialog() {
+        String selectedId = getSelectedPostId();
+        if (selectedId == null) {
+            JOptionPane.showMessageDialog(
+                    this,
+                    "Please select one of your posts in the table before clicking 'Edit'.",
+                    "No Post Selected",
+                    JOptionPane.WARNING_MESSAGE);
+            return;
+        }
+        Post target = controller.getPostById(selectedId);
+        if (target == null) {
+            return;
+        }
+
+        PostFormDialog dialog = new PostFormDialog(this, controller, target, false);
+        dialog.setVisible(true);
+        Post updated = dialog.getSavedPost();
+        if (updated != null) {
+            footerStatusLabel.setText("Updated post " + updated.getPostId()
+                    + " - Previous state pushed onto Undo Stack<Post>");
+        }
+    }
+
 }
