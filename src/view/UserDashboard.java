@@ -841,4 +841,203 @@ public class UserDashboard extends JFrame {
         }
     }
 
+    private void deleteSelectedPost() {
+        String selectedId = getSelectedPostId();
+        if (selectedId == null) {
+            JOptionPane.showMessageDialog(
+                    this,
+                    "Please select one of your posts in the table before clicking 'Delete'.",
+                    "No Post Selected",
+                    JOptionPane.WARNING_MESSAGE);
+            return;
+        }
+
+        Post target = controller.getPostById(selectedId);
+        String displayTitle = target != null ? target.getTitle() : selectedId;
+
+        int choice = JOptionPane.showConfirmDialog(
+                this,
+                "Are you sure you want to delete post " + selectedId + ":\n\"" + displayTitle + "\"?\n\n"
+                        + "(You can restore it afterwards using 'Undo Last Action'.)",
+                "Confirm Post Deletion",
+                JOptionPane.YES_NO_OPTION,
+                JOptionPane.WARNING_MESSAGE);
+        if (choice != JOptionPane.YES_OPTION) {
+            return;
+        }
+
+        try {
+            if (controller.deletePost(selectedId)) {
+                footerStatusLabel.setText("Deleted post " + selectedId + " - Snapshot saved to Undo Stack<Post>");
+            }
+        } catch (IOException ex) {
+            JOptionPane.showMessageDialog(this, ex.getMessage(), "Storage Error", JOptionPane.ERROR_MESSAGE);
+        }
+    }
+
+    private void viewSelectedPostDetails() {
+        String selectedId = getSelectedPostId();
+        if (selectedId == null) {
+            JOptionPane.showMessageDialog(
+                    this,
+                    "Please select a post row in the table to view its full details.",
+                    "No Post Selected",
+                    JOptionPane.INFORMATION_MESSAGE);
+            return;
+        }
+        Post post = controller.getPostById(selectedId);
+        if (post != null) {
+            PostFormDialog.showPostDetailsDialog(this, post);
+        }
+    }
+
+    private void performUndoLastAction() {
+        if (!controller.canUndo()) {
+            JOptionPane.showMessageDialog(
+                    this,
+                    "There are no recent additions, edits, or deletions in your workspace to undo.",
+                    "Undo Stack Empty",
+                    JOptionPane.INFORMATION_MESSAGE);
+            return;
+        }
+        try {
+            String summary = controller.undoLastAction();
+            if (summary != null) {
+                footerStatusLabel.setText("Undo Complete: " + summary);
+                JOptionPane.showMessageDialog(this, summary, "Undo Successful", JOptionPane.INFORMATION_MESSAGE);
+            }
+        } catch (IOException ex) {
+            JOptionPane.showMessageDialog(this, ex.getMessage(), "Storage Warning", JOptionPane.ERROR_MESSAGE);
+        }
+    }
+
+    private void performRefresh() {
+        try {
+            controller.refreshFromStorage();
+            footerStatusLabel
+                    .setText("Private Social Media Workspace (@" + loggedInUser.getUsername() + ") - Refreshed");
+        } catch (IOException ex) {
+            JOptionPane.showMessageDialog(this, ex.getMessage(), "Refresh Error", JOptionPane.ERROR_MESSAGE);
+        }
+    }
+
+    private void handleSignOut() {
+        int confirm = JOptionPane.showConfirmDialog(
+                this,
+                "Sign out of @" + loggedInUser.getUsername() + "'s workspace and return to Sign In?",
+                "Confirm Sign Out",
+                JOptionPane.YES_NO_OPTION,
+                JOptionPane.QUESTION_MESSAGE);
+        if (confirm == JOptionPane.YES_OPTION) {
+            controller.removeChangeListener(changeListener);
+            LoginScreen login = new LoginScreen(controller);
+            login.setVisible(true);
+            dispose();
+        }
+    }
+
+    @Override
+    public void dispose() {
+        controller.removeChangeListener(changeListener);
+        super.dispose();
+    }
+
+    // =========================================================================
+    // CUSTOM GOLD-PILL SIDEBAR NAV BUTTON
+    // =========================================================================
+
+    private static class GoldSidebarNavButton extends JButton {
+        private static final long serialVersionUID = 1L;
+
+        enum IconType {
+            HOME, POSTS, SEARCH, PLATFORMS
+        }
+
+        private final IconType iconType;
+        private boolean active = false;
+        private boolean hovered = false;
+
+        GoldSidebarNavButton(String label, IconType iconType) {
+            super(label);
+            this.iconType = iconType;
+            setFont(UITheme.FONT_BOLD);
+            setHorizontalAlignment(SwingConstants.LEFT);
+            setFocusPainted(false);
+            setBorderPainted(false);
+            setContentAreaFilled(false);
+            setOpaque(false);
+            setCursor(Cursor.getPredefinedCursor(Cursor.HAND_CURSOR));
+            setAlignmentX(LEFT_ALIGNMENT);
+            setMaximumSize(new Dimension(Integer.MAX_VALUE, 42));
+            setPreferredSize(new Dimension(210, 42));
+            setBorder(BorderFactory.createEmptyBorder(0, 40, 0, 12));
+
+            addMouseListener(new MouseAdapter() {
+                @Override
+                public void mouseEntered(MouseEvent e) {
+                    hovered = true;
+                    repaint();
+                }
+
+                @Override
+                public void mouseExited(MouseEvent e) {
+                    hovered = false;
+                    repaint();
+                }
+            });
+        }
+
+        void setActive(boolean active) {
+            this.active = active;
+            repaint();
+        }
+
+        @Override
+        protected void paintComponent(Graphics g) {
+            Graphics2D g2 = (Graphics2D) g.create();
+            g2.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
+
+            if (active) {
+                g2.setColor(UITheme.GOLD_PRIMARY);
+                g2.fillRoundRect(0, 0, getWidth(), getHeight(), 10, 10);
+            } else if (hovered) {
+                g2.setColor(UITheme.NAVY_SURFACE);
+                g2.fillRoundRect(0, 0, getWidth(), getHeight(), 10, 10);
+            }
+
+            // Crisp vector icon on left
+            Color iconColor = active ? UITheme.NAVY_DARK : new Color(148, 163, 184);
+            g2.setColor(iconColor);
+            g2.setStroke(new BasicStroke(1.6f, BasicStroke.CAP_ROUND, BasicStroke.JOIN_ROUND));
+            int ix = 14;
+            int iy = (getHeight() - 14) / 2;
+            switch (iconType) {
+                case HOME:
+                    g2.drawPolygon(new int[] { ix, ix + 7, ix + 14 }, new int[] { iy + 6, iy, iy + 6 }, 3);
+                    g2.drawRect(ix + 3, iy + 6, 8, 8);
+                    break;
+                case POSTS:
+                    g2.drawRoundRect(ix + 1, iy + 1, 12, 12, 3, 3);
+                    g2.drawLine(ix + 4, iy + 5, ix + 10, iy + 5);
+                    g2.drawLine(ix + 4, iy + 9, ix + 8, iy + 9);
+                    break;
+                case SEARCH:
+                    g2.drawOval(ix + 1, iy + 1, 10, 10);
+                    g2.drawLine(ix + 10, iy + 10, ix + 14, iy + 14);
+                    break;
+                case PLATFORMS:
+                    g2.drawRect(ix + 1, iy + 1, 5, 5);
+                    g2.drawRect(ix + 8, iy + 1, 5, 5);
+                    g2.drawRect(ix + 1, iy + 8, 5, 5);
+                    g2.drawRect(ix + 8, iy + 8, 5, 5);
+                    break;
+                default:
+                    break;
+            }
+            g2.dispose();
+
+            setForeground(active ? UITheme.NAVY_DARK : new Color(203, 213, 225));
+            super.paintComponent(g);
+        }
+    }
 }
