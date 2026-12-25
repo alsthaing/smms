@@ -856,4 +856,227 @@ public class AdminDashboard extends JFrame {
         return page;
     }
 
+    private JLabel createMutedLabel(String text) {
+        JLabel lbl = new JLabel(text);
+        lbl.setFont(UITheme.FONT_SMALL);
+        lbl.setForeground(UITheme.TEXT_SECONDARY);
+        return lbl;
+    }
+
+    private void configureUserTableColumns(JTable tbl, boolean solidBadges) {
+        tbl.getColumnModel().getColumn(0).setPreferredWidth(92);
+        tbl.getColumnModel().getColumn(1).setPreferredWidth(130);
+        tbl.getColumnModel().getColumn(2).setPreferredWidth(175);
+        tbl.getColumnModel().getColumn(3).setPreferredWidth(190);
+        tbl.getColumnModel().getColumn(4).setPreferredWidth(86);
+        tbl.getColumnModel().getColumn(5).setPreferredWidth(105);
+        tbl.getColumnModel().getColumn(6).setPreferredWidth(136);
+        tbl.getColumnModel().getColumn(7).setPreferredWidth(145);
+
+        tbl.getColumnModel().getColumn(6).setCellRenderer(createAccountStatusBadgeRenderer(solidBadges));
+        tbl.getColumnModel().getColumn(7).setCellRenderer(UITheme.createRightAlignedRenderer());
+    }
+
+    private DefaultTableCellRenderer createAccountStatusBadgeRenderer(boolean solid) {
+        return new DefaultTableCellRenderer() {
+            private String statusText = "";
+            private boolean selected = false;
+
+            @Override
+            public Component getTableCellRendererComponent(JTable tbl, Object value,
+                    boolean isSelected, boolean hasFocus,
+                    int row, int column) {
+                this.statusText = value != null ? value.toString() : "";
+                this.selected = isSelected;
+                JComponent comp = new JPanel() {
+                    @Override
+                    protected void paintComponent(Graphics g) {
+                        Graphics2D g2 = (Graphics2D) g.create();
+                        g2.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
+                        g2.setColor(selected ? UITheme.ADMIN_VIOLET_SOFT : UITheme.CARD_WHITE);
+                        g2.fillRect(0, 0, getWidth(), getHeight());
+
+                        boolean active = User.STATUS_ACTIVE.equalsIgnoreCase(statusText);
+                        Color bg;
+                        Color fg;
+                        if (solid) {
+                            bg = active ? UITheme.STATUS_PUBLISHED_SOLID : UITheme.DANGER_RED;
+                            fg = Color.WHITE;
+                        } else {
+                            bg = active ? UITheme.STATUS_PUBLISHED_BG : new Color(254, 226, 226);
+                            fg = active ? UITheme.STATUS_PUBLISHED_FG : new Color(153, 27, 27);
+                        }
+
+                        g2.setFont(UITheme.FONT_BADGE);
+                        FontMetrics fm = g2.getFontMetrics();
+                        int pw = Math.max(78, fm.stringWidth(statusText) + 22);
+                        int ph = 24;
+                        int px = (getWidth() - pw) / 2;
+                        int py = (getHeight() - ph) / 2;
+                        g2.setColor(bg);
+                        g2.fillRoundRect(px, py, pw, ph, 12, 12);
+                        g2.setColor(fg);
+                        g2.drawString(statusText, px + (pw - fm.stringWidth(statusText)) / 2,
+                                py + (ph - fm.getHeight()) / 2 + fm.getAscent());
+                        g2.dispose();
+                    }
+                };
+                comp.setOpaque(true);
+                return comp;
+            }
+        };
+    }
+
+    private JLabel createSoftPillLabel(String text, Color bg, Color fg) {
+        JLabel pill = new JLabel(text) {
+            @Override
+            protected void paintComponent(Graphics g) {
+                Graphics2D g2 = (Graphics2D) g.create();
+                g2.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
+                g2.setColor(bg);
+                g2.fillRoundRect(0, 0, getWidth(), getHeight(), 12, 12);
+                g2.setFont(getFont());
+                g2.setColor(fg);
+                FontMetrics fm = g2.getFontMetrics();
+                g2.drawString(getText(), (getWidth() - fm.stringWidth(getText())) / 2,
+                        (getHeight() - fm.getHeight()) / 2 + fm.getAscent());
+                g2.dispose();
+            }
+        };
+        pill.setFont(UITheme.FONT_BADGE);
+        pill.setOpaque(false);
+        int w = Math.max(66, pill.getFontMetrics(UITheme.FONT_BADGE).stringWidth(text) + 22);
+        pill.setPreferredSize(new Dimension(w, 24));
+        return pill;
+    }
+
+    private JPanel buildFooterStatusBar() {
+        JPanel footer = new JPanel(new BorderLayout());
+        footer.setBackground(UITheme.CARD_WHITE);
+        footer.setBorder(BorderFactory.createCompoundBorder(
+                BorderFactory.createMatteBorder(1, 0, 0, 0, UITheme.BORDER_COLOR),
+                BorderFactory.createEmptyBorder(8, 24, 8, 24)));
+
+        footerStatusLabel = new JLabel("User & System Administration Console • Auto-saving to data/users.csv");
+        footerStatusLabel.setFont(UITheme.FONT_SMALL);
+        footerStatusLabel.setForeground(UITheme.TEXT_SECONDARY);
+
+        footer.add(footerStatusLabel, BorderLayout.WEST);
+        return footer;
+    }
+
+    // =========================================================================
+    // LIVE VIEW REFRESH
+    // =========================================================================
+
+    private void refreshAllViews() {
+        refreshAdminOverview();
+        populateUserManagementTable();
+        executeUserSearch(false);
+        platformManagementPanel.refreshPlatformTable();
+        updateSidebarDataStructures();
+    }
+
+    private void refreshAdminOverview() {
+        int totalUsers = controller.getTotalUsersCount();
+        int creators = controller.getNonAdminUsersCount();
+        int active = controller.getActiveUsersCount();
+        int suspended = controller.getSuspendedUsersCount();
+        int platforms = controller.getPlatforms().size();
+        int totalPosts = controller.getTotalSystemPostsCount();
+
+        kpiTotalUsers.setText(String.valueOf(totalUsers));
+        kpiCreatorUsers.setText(String.valueOf(creators));
+        kpiActiveUsers.setText(String.valueOf(active));
+        kpiSuspendedUsers.setText(String.valueOf(suspended));
+        kpiGlobalPlatforms.setText(String.valueOf(platforms));
+        kpiSystemPosts.setText(String.valueOf(totalPosts));
+        kpiSystemPostsBadge.setText(totalPosts + " posts");
+
+        // Rebuild Recent Users Queue
+        recentUsersQueueContainer.removeAll();
+        ArrayList<User> queue = controller.getRecentUsersQueue();
+        int size = queue.size();
+        for (int i = size - 1; i >= 0; i--) {
+            User u = queue.get(i);
+            JPanel row = new JPanel(new BorderLayout(12, 0));
+            row.setBackground(UITheme.CARD_WHITE);
+            row.setBorder(BorderFactory.createCompoundBorder(
+                    i > 0 ? BorderFactory.createMatteBorder(0, 0, 1, 0, new Color(241, 245, 249))
+                            : BorderFactory.createEmptyBorder(),
+                    BorderFactory.createEmptyBorder(10, 2, 10, 4)));
+            row.setMaximumSize(new Dimension(Integer.MAX_VALUE, 64));
+
+            JComponent avatar = UITheme.createUserAvatar(u.getFullName(), 34,
+                    u.isAdmin() ? UITheme.ADMIN_VIOLET : new Color(99, 102, 241));
+
+            JPanel center = new JPanel();
+            center.setOpaque(false);
+            center.setLayout(new BoxLayout(center, BoxLayout.Y_AXIS));
+            JLabel name = new JLabel(u.getFullName() + " (@" + u.getUsername() + ")");
+            name.setFont(UITheme.FONT_BOLD);
+            name.setForeground(UITheme.TEXT_PRIMARY);
+            JLabel meta = new JLabel(
+                    u.getUserId() + " • " + u.getRole() + " • Joined " + u.getJoinedYear());
+            meta.setFont(UITheme.FONT_SMALL);
+            meta.setForeground(UITheme.TEXT_SECONDARY);
+            center.add(name);
+            center.add(Box.createVerticalStrut(2));
+            center.add(meta);
+
+            JLabel pill = u.isActive()
+                    ? createSoftPillLabel("Active", UITheme.STATUS_PUBLISHED_BG, UITheme.STATUS_PUBLISHED_FG)
+                    : createSoftPillLabel("Suspended", new Color(254, 226, 226), new Color(153, 27, 27));
+            JPanel rightWrap = new JPanel(new FlowLayout(FlowLayout.RIGHT, 0, 8));
+            rightWrap.setOpaque(false);
+            rightWrap.add(pill);
+
+            row.add(avatar, BorderLayout.WEST);
+            row.add(center, BorderLayout.CENTER);
+            row.add(rightWrap, BorderLayout.EAST);
+            recentUsersQueueContainer.add(row);
+        }
+
+        // Rebuild Per-User Workspace Post Counts (clean bold text rows, no progress bar
+        // graphics)
+        perUserIsolationBarsContainer.removeAll();
+        ArrayList<User> nonAdmins = new ArrayList<>();
+        for (User u : controller.getAllUsers()) {
+            if (!u.isAdmin()) {
+                nonAdmins.add(u);
+            }
+        }
+        for (int i = 0; i < nonAdmins.size(); i++) {
+            User u = nonAdmins.get(i);
+            int ownedCount = controller.countPostsByOwner(u.getUsername());
+            int pct = totalPosts > 0 ? (int) Math.round(((double) ownedCount / totalPosts) * 100.0) : 0;
+
+            JPanel row = new JPanel(new BorderLayout(12, 0));
+            row.setBackground(UITheme.CARD_WHITE);
+            row.setBorder(BorderFactory.createCompoundBorder(
+                    i < nonAdmins.size() - 1
+                            ? BorderFactory.createMatteBorder(0, 0, 1, 0, new Color(241, 245, 249))
+                            : BorderFactory.createEmptyBorder(),
+                    BorderFactory.createEmptyBorder(13, 4, 13, 4)));
+            row.setMaximumSize(new Dimension(Integer.MAX_VALUE, 50));
+
+            JLabel uLbl = new JLabel(u.getFullName() + " (@" + u.getUsername() + ")");
+            uLbl.setFont(new Font(UITheme.FONT_FAMILY, Font.BOLD, 15));
+            uLbl.setForeground(UITheme.TEXT_PRIMARY);
+
+            JLabel cLbl = new JLabel(ownedCount + (ownedCount == 1 ? " post" : " posts") + "  •  " + pct + "%");
+            cLbl.setFont(new Font(UITheme.FONT_FAMILY, Font.BOLD, 15));
+            cLbl.setForeground(UITheme.TEXT_PRIMARY);
+
+            row.add(uLbl, BorderLayout.WEST);
+            row.add(cLbl, BorderLayout.EAST);
+            perUserIsolationBarsContainer.add(row);
+        }
+
+        recentUsersQueueContainer.revalidate();
+        recentUsersQueueContainer.repaint();
+        perUserIsolationBarsContainer.revalidate();
+        perUserIsolationBarsContainer.repaint();
+    }
+
 }
