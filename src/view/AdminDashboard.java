@@ -521,4 +521,339 @@ public class AdminDashboard extends JFrame {
     // PAGE 2: USER MANAGEMENT CRUD (MATCHING MODERN CLEAN TABLE DESIGN)
     // =========================================================================
 
+    private JPanel buildUserManagementCrudPage() {
+        JPanel page = new JPanel(new BorderLayout());
+        page.setBackground(UITheme.BG_CANVAS);
+
+        // Clean White Top Header Bar
+        JPanel topBar = new JPanel(new BorderLayout(16, 0));
+        topBar.setBackground(UITheme.CARD_WHITE);
+        topBar.setBorder(BorderFactory.createCompoundBorder(
+                BorderFactory.createMatteBorder(0, 0, 1, 0, UITheme.BORDER_COLOR),
+                BorderFactory.createEmptyBorder(14, 24, 14, 24)));
+
+        JPanel titleStack = new JPanel();
+        titleStack.setOpaque(false);
+        titleStack.setLayout(new BoxLayout(titleStack, BoxLayout.Y_AXIS));
+
+        JLabel screenTitle = new JLabel("User Account Management");
+        screenTitle.setFont(UITheme.FONT_TITLE);
+        screenTitle.setForeground(UITheme.TEXT_PRIMARY);
+
+        userDirectorySummaryLabel = new JLabel("Total: 0  •  Creators: 0  •  Active: 0  •  Suspended: 0");
+        userDirectorySummaryLabel.setFont(UITheme.FONT_SMALL);
+        userDirectorySummaryLabel.setForeground(UITheme.TEXT_SECONDARY);
+
+        titleStack.add(screenTitle);
+        titleStack.add(Box.createVerticalStrut(3));
+        titleStack.add(userDirectorySummaryLabel);
+
+        topBar.add(titleStack, BorderLayout.CENTER);
+        page.add(topBar, BorderLayout.NORTH);
+
+        // Main Padded Content
+        JPanel body = new JPanel(new BorderLayout(0, 14));
+        body.setBackground(UITheme.BG_CANVAS);
+        body.setBorder(BorderFactory.createEmptyBorder(18, 24, 18, 24));
+
+        // Action Toolbar
+        JPanel actionBar = new JPanel(new BorderLayout());
+        actionBar.setOpaque(false);
+
+        JPanel leftBtns = new JPanel(new FlowLayout(FlowLayout.LEFT, 10, 0));
+        leftBtns.setOpaque(false);
+
+        JButton addBtn = UITheme.createAdminPrimaryButton("+ Create User");
+        addBtn.setPreferredSize(new Dimension(134, 36));
+        addBtn.addActionListener(e -> openUserFormDialog(null));
+
+        JButton editBtn = UITheme.createOutlineButton("Edit User");
+        editBtn.setPreferredSize(new Dimension(102, 36));
+        editBtn.addActionListener(e -> editSelectedUser());
+
+        JButton toggleStatusBtn = UITheme.createOutlineButton("Suspend / Activate");
+        toggleStatusBtn.setPreferredSize(new Dimension(156, 36));
+        toggleStatusBtn.addActionListener(e -> toggleSelectedUserStatus());
+
+        JButton deleteBtn = UITheme.createDangerOutlineButton("Delete User");
+        deleteBtn.setPreferredSize(new Dimension(114, 36));
+        deleteBtn.addActionListener(e -> deleteSelectedUser());
+
+        leftBtns.add(addBtn);
+        leftBtns.add(editBtn);
+        leftBtns.add(toggleStatusBtn);
+        leftBtns.add(deleteBtn);
+
+        JPanel rightBtns = new JPanel(new FlowLayout(FlowLayout.RIGHT, 10, 0));
+        rightBtns.setOpaque(false);
+
+        userUndoBtn = UITheme.createOutlineButton("Undo User Action");
+        userUndoBtn.setPreferredSize(new Dimension(150, 36));
+        userUndoBtn.addActionListener(e -> performUndoUserAction());
+
+        JButton refreshBtn = UITheme.createOutlineButton("Refresh");
+        refreshBtn.setPreferredSize(new Dimension(96, 36));
+        refreshBtn.addActionListener(e -> performRefresh());
+
+        rightBtns.add(userUndoBtn);
+        rightBtns.add(refreshBtn);
+
+        actionBar.add(leftBtns, BorderLayout.WEST);
+        actionBar.add(rightBtns, BorderLayout.EAST);
+        body.add(actionBar, BorderLayout.NORTH);
+
+        // Crisp White Table Card
+        JPanel tableCard = UITheme.createCardPanel(6, 6, 10, 6);
+        tableCard.setLayout(new BorderLayout());
+
+        String[] columns = {
+                "User ID", "Username", "Full Name", "Email Address",
+                "Role", "Joined Year", "Account Status", "Workspace Posts"
+        };
+
+        userTableModel = new DefaultTableModel(columns, 0) {
+            @Override
+            public boolean isCellEditable(int row, int column) {
+                return false;
+            }
+        };
+
+        userTable = new JTable(userTableModel);
+        userTable.setSelectionMode(ListSelectionModel.SINGLE_SELECTION);
+        UITheme.styleTable(userTable);
+        configureUserTableColumns(userTable, true);
+
+        userTable.addMouseListener(new MouseAdapter() {
+            @Override
+            public void mouseClicked(MouseEvent e) {
+                if (e.getClickCount() == 2 && userTable.getSelectedRow() >= 0) {
+                    editSelectedUser();
+                }
+            }
+        });
+
+        JScrollPane scroll = new JScrollPane(userTable);
+        scroll.setColumnHeaderView(userTable.getTableHeader());
+        scroll.setBorder(BorderFactory.createEmptyBorder());
+        scroll.getViewport().setBackground(UITheme.CARD_WHITE);
+
+        JPanel tableFooter = new JPanel(new BorderLayout());
+        tableFooter.setBackground(UITheme.CARD_WHITE);
+        tableFooter.setBorder(BorderFactory.createCompoundBorder(
+                BorderFactory.createMatteBorder(1, 0, 0, 0, new Color(241, 245, 249)),
+                BorderFactory.createEmptyBorder(10, 14, 4, 14)));
+        userShowingCountLabel = new JLabel("Showing 0 accounts");
+        userShowingCountLabel.setFont(UITheme.FONT_SMALL);
+        userShowingCountLabel.setForeground(UITheme.TEXT_SECONDARY);
+        tableFooter.add(userShowingCountLabel, BorderLayout.WEST);
+
+        tableCard.add(scroll, BorderLayout.CENTER);
+        tableCard.add(tableFooter, BorderLayout.SOUTH);
+
+        body.add(tableCard, BorderLayout.CENTER);
+        page.add(body, BorderLayout.CENTER);
+        return page;
+    }
+
+    // =========================================================================
+    // PAGE 3: STANDALONE USER DIRECTORY SEARCH & SORT STUDIO
+    // =========================================================================
+
+    private JPanel buildStandaloneUserSearchSortPage() {
+        JPanel page = new JPanel(new BorderLayout());
+        page.setBackground(UITheme.BG_CANVAS);
+
+        // Clean White Top Header Bar
+        JPanel header = new JPanel(new BorderLayout(16, 0));
+        header.setBackground(UITheme.CARD_WHITE);
+        header.setBorder(BorderFactory.createCompoundBorder(
+                BorderFactory.createMatteBorder(0, 0, 1, 0, UITheme.BORDER_COLOR),
+                BorderFactory.createEmptyBorder(14, 24, 14, 24)));
+
+        JPanel titleStack = new JPanel();
+        titleStack.setOpaque(false);
+        titleStack.setLayout(new BoxLayout(titleStack, BoxLayout.Y_AXIS));
+        JLabel title = new JLabel("User Directory Search, Filter & Sort");
+        title.setFont(UITheme.FONT_TITLE);
+        title.setForeground(UITheme.TEXT_PRIMARY);
+        titleStack.add(title);
+        header.add(titleStack, BorderLayout.CENTER);
+        page.add(header, BorderLayout.NORTH);
+
+        JPanel body = new JPanel(new BorderLayout(0, 16));
+        body.setBackground(UITheme.BG_CANVAS);
+        body.setBorder(BorderFactory.createEmptyBorder(18, 24, 18, 24));
+
+        // Unified White Controls Card
+        JPanel controlsCard = UITheme.createCardPanel(18, 20, 18, 20);
+        controlsCard.setLayout(new GridBagLayout());
+        GridBagConstraints gbc = new GridBagConstraints();
+        gbc.fill = GridBagConstraints.HORIZONTAL;
+
+        // Section 1: Search & Filter
+        gbc.gridy = 0;
+        gbc.gridx = 0;
+        gbc.gridwidth = 5;
+        gbc.insets = new Insets(0, 4, 10, 4);
+        JLabel sec1 = new JLabel("Search & Filter");
+        sec1.setFont(UITheme.FONT_SECTION);
+        sec1.setForeground(UITheme.TEXT_PRIMARY);
+        controlsCard.add(sec1, gbc);
+        gbc.gridwidth = 1;
+
+        gbc.gridy = 1;
+        gbc.insets = new Insets(0, 4, 4, 6);
+        gbc.gridx = 0;
+        gbc.weightx = 0.25;
+        controlsCard.add(createMutedLabel("Search Mode"), gbc);
+        gbc.gridx = 1;
+        gbc.weightx = 0.27;
+        controlsCard.add(createMutedLabel("Search Query"), gbc);
+        gbc.gridx = 2;
+        gbc.weightx = 0.16;
+        controlsCard.add(createMutedLabel("Role"), gbc);
+        gbc.gridx = 3;
+        gbc.weightx = 0.17;
+        controlsCard.add(createMutedLabel("Account Status"), gbc);
+        gbc.gridx = 4;
+        gbc.weightx = 0.15;
+        controlsCard.add(new JLabel(""), gbc);
+
+        gbc.gridy = 2;
+        gbc.insets = new Insets(0, 4, 16, 6);
+
+        userSearchModeCombo = new JComboBox<>(UserSearchMode.values());
+        UITheme.styleComboBox(userSearchModeCombo);
+        userSearchModeCombo.setPreferredSize(new Dimension(225, 36));
+        gbc.gridx = 0;
+        gbc.weightx = 0.25;
+        controlsCard.add(userSearchModeCombo, gbc);
+
+        userSearchQueryField = new JTextField();
+        UITheme.styleTextField(userSearchQueryField);
+        userSearchQueryField.setPreferredSize(new Dimension(200, 36));
+        userSearchQueryField.addActionListener(e -> executeUserSearch(true));
+        gbc.gridx = 1;
+        gbc.weightx = 0.27;
+        controlsCard.add(userSearchQueryField, gbc);
+
+        roleFilterCombo = new JComboBox<>(new String[] { "All Roles", User.ROLE_USER, User.ROLE_ADMIN });
+        UITheme.styleComboBox(roleFilterCombo);
+        roleFilterCombo.setPreferredSize(new Dimension(135, 36));
+        roleFilterCombo.addActionListener(e -> executeUserSearch(false));
+        gbc.gridx = 2;
+        gbc.weightx = 0.16;
+        controlsCard.add(roleFilterCombo, gbc);
+
+        accountStatusFilterCombo = new JComboBox<>(
+                new String[] { "All Statuses", User.STATUS_ACTIVE, User.STATUS_SUSPENDED });
+        UITheme.styleComboBox(accountStatusFilterCombo);
+        accountStatusFilterCombo.setPreferredSize(new Dimension(140, 36));
+        accountStatusFilterCombo.addActionListener(e -> executeUserSearch(false));
+        gbc.gridx = 3;
+        gbc.weightx = 0.17;
+        controlsCard.add(accountStatusFilterCombo, gbc);
+
+        JPanel btnPair = new JPanel(new GridLayout(1, 2, 8, 0));
+        btnPair.setOpaque(false);
+        JButton searchBtn = UITheme.createAdminPrimaryButton("Search");
+        searchBtn.setPreferredSize(new Dimension(84, 36));
+        searchBtn.addActionListener(e -> executeUserSearch(true));
+        JButton resetBtn = UITheme.createOutlineButton("Reset");
+        resetBtn.setPreferredSize(new Dimension(78, 36));
+        resetBtn.addActionListener(e -> resetUserSearchAndSort());
+        btnPair.add(searchBtn);
+        btnPair.add(resetBtn);
+        gbc.gridx = 4;
+        gbc.weightx = 0.15;
+        controlsCard.add(btnPair, gbc);
+
+        // Section 2: Sorting & Algorithm
+        gbc.gridy = 3;
+        gbc.gridx = 0;
+        gbc.gridwidth = 5;
+        gbc.insets = new Insets(2, 4, 10, 4);
+        JLabel sec2 = new JLabel("Sorting & Algorithm");
+        sec2.setFont(UITheme.FONT_SECTION);
+        sec2.setForeground(UITheme.TEXT_PRIMARY);
+        controlsCard.add(sec2, gbc);
+        gbc.gridwidth = 1;
+
+        gbc.gridy = 4;
+        gbc.insets = new Insets(0, 4, 4, 6);
+        gbc.gridx = 0;
+        gbc.weightx = 0.25;
+        controlsCard.add(createMutedLabel("Algorithm"), gbc);
+        gbc.gridx = 1;
+        gbc.weightx = 0.27;
+        controlsCard.add(createMutedLabel("Sort By"), gbc);
+
+        gbc.gridy = 5;
+        gbc.insets = new Insets(0, 4, 2, 6);
+
+        userSortAlgoCombo = new JComboBox<>(SortAlgorithm.values());
+        UITheme.styleComboBox(userSortAlgoCombo);
+        userSortAlgoCombo.setPreferredSize(new Dimension(225, 36));
+        gbc.gridx = 0;
+        gbc.weightx = 0.25;
+        controlsCard.add(userSortAlgoCombo, gbc);
+
+        userSortOptionCombo = new JComboBox<>(UserSortOption.values());
+        UITheme.styleComboBox(userSortOptionCombo);
+        userSortOptionCombo.setPreferredSize(new Dimension(200, 36));
+        gbc.gridx = 1;
+        gbc.weightx = 0.27;
+        controlsCard.add(userSortOptionCombo, gbc);
+
+        JButton applySortBtn = UITheme.createNavyButton("Apply Sort");
+        applySortBtn.setPreferredSize(new Dimension(128, 36));
+        applySortBtn.addActionListener(e -> {
+            activeUserSortOption = (UserSortOption) userSortOptionCombo.getSelectedItem();
+            executeUserSearch(false);
+        });
+        gbc.gridx = 2;
+        gbc.weightx = 0.16;
+        controlsCard.add(applySortBtn, gbc);
+
+        userQueryStatusLabel = new JLabel("●  All Accounts");
+        userQueryStatusLabel.setFont(UITheme.FONT_SMALL);
+        userQueryStatusLabel.setForeground(UITheme.ADMIN_VIOLET_TEXT);
+        userQueryStatusLabel.setBorder(BorderFactory.createEmptyBorder(0, 8, 0, 0));
+        gbc.gridx = 3;
+        gbc.gridwidth = 2;
+        gbc.weightx = 0.32;
+        controlsCard.add(userQueryStatusLabel, gbc);
+        gbc.gridwidth = 1;
+
+        body.add(controlsCard, BorderLayout.NORTH);
+
+        // Clean White Results Table Card
+        JPanel tableCard = UITheme.createCardPanel(6, 6, 6, 6);
+        tableCard.setLayout(new BorderLayout());
+        String[] columns = {
+                "User ID", "Username", "Full Name", "Email Address",
+                "Role", "Joined Year", "Account Status", "Workspace Posts"
+        };
+        userSearchTableModel = new DefaultTableModel(columns, 0) {
+            @Override
+            public boolean isCellEditable(int row, int column) {
+                return false;
+            }
+        };
+        userSearchTable = new JTable(userSearchTableModel);
+        userSearchTable.setSelectionMode(ListSelectionModel.SINGLE_SELECTION);
+        UITheme.styleTable(userSearchTable);
+        configureUserTableColumns(userSearchTable, false);
+
+        JScrollPane scroll = new JScrollPane(userSearchTable);
+        scroll.setColumnHeaderView(userSearchTable.getTableHeader());
+        scroll.setBorder(BorderFactory.createEmptyBorder());
+        scroll.getViewport().setBackground(UITheme.CARD_WHITE);
+        tableCard.add(scroll, BorderLayout.CENTER);
+
+        body.add(tableCard, BorderLayout.CENTER);
+        page.add(body, BorderLayout.CENTER);
+        return page;
+    }
+
 }
