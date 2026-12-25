@@ -189,4 +189,336 @@ public class AdminDashboard extends JFrame {
     // ADMIN SIDEBAR (MIDNIGHT INDIGO + VIOLET ACTIVE PILL + FIFO BAR)
     // =========================================================================
 
+    private JPanel buildSidebar() {
+        JPanel sidebar = new JPanel(new BorderLayout());
+        sidebar.setBackground(UITheme.ADMIN_SIDEBAR_BG);
+        sidebar.setPreferredSize(new Dimension(238, 800));
+        sidebar.setBorder(BorderFactory.createEmptyBorder(20, 14, 16, 14));
+
+        JPanel topStack = new JPanel();
+        topStack.setOpaque(false);
+        topStack.setLayout(new BoxLayout(topStack, BoxLayout.Y_AXIS));
+
+        // Brand Header with Violet Emblem
+        JPanel brandHeader = new JPanel(new BorderLayout(10, 0));
+        brandHeader.setOpaque(false);
+        brandHeader.setAlignmentX(LEFT_ALIGNMENT);
+        brandHeader.setBorder(BorderFactory.createEmptyBorder(0, 6, 18, 4));
+        brandHeader.setMaximumSize(new Dimension(Integer.MAX_VALUE, 54));
+
+        JComponent logoIcon = new JComponent() {
+            @Override
+            protected void paintComponent(Graphics g) {
+                Graphics2D g2 = (Graphics2D) g.create();
+                g2.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
+                g2.setColor(UITheme.ADMIN_VIOLET);
+                g2.fillRoundRect(0, 2, 30, 30, 8, 8);
+                g2.setColor(Color.WHITE);
+                g2.setFont(new Font(UITheme.FONT_FAMILY, Font.BOLD, 16));
+                FontMetrics fm = g2.getFontMetrics();
+                g2.drawString("A", (30 - fm.stringWidth("A")) / 2, 2 + (30 - fm.getHeight()) / 2 + fm.getAscent());
+                g2.dispose();
+            }
+        };
+        logoIcon.setPreferredSize(new Dimension(32, 34));
+
+        JPanel brandTextStack = new JPanel();
+        brandTextStack.setOpaque(false);
+        brandTextStack.setLayout(new BoxLayout(brandTextStack, BoxLayout.Y_AXIS));
+        JLabel brandTitle = new JLabel("SMMS Admin");
+        brandTitle.setFont(new Font(UITheme.FONT_FAMILY, Font.BOLD, 18));
+        brandTitle.setForeground(UITheme.ADMIN_LAVENDER);
+        JLabel roleSub = new JLabel("USER & SYSTEM GOVERNANCE");
+        roleSub.setFont(new Font(UITheme.FONT_FAMILY, Font.BOLD, 9));
+        roleSub.setForeground(new Color(148, 163, 184));
+        brandTextStack.add(brandTitle);
+        brandTextStack.add(roleSub);
+
+        brandHeader.add(logoIcon, BorderLayout.WEST);
+        brandHeader.add(brandTextStack, BorderLayout.CENTER);
+
+        JLabel navSectionLbl = new JLabel("ADMINISTRATION CONSOLE");
+        navSectionLbl.setFont(new Font(UITheme.FONT_FAMILY, Font.BOLD, 10));
+        navSectionLbl.setForeground(new Color(100, 116, 139));
+        navSectionLbl.setBorder(BorderFactory.createEmptyBorder(4, 8, 10, 0));
+        navSectionLbl.setAlignmentX(LEFT_ALIGNMENT);
+
+        navOverviewBtn = new VioletSidebarNavButton("System Overview", VioletSidebarNavButton.IconType.OVERVIEW);
+        navOverviewBtn.addActionListener(e -> switchActiveTab(CARD_OVERVIEW, navOverviewBtn));
+
+        navUsersBtn = new VioletSidebarNavButton("User Management", VioletSidebarNavButton.IconType.USERS);
+        navUsersBtn.addActionListener(e -> switchActiveTab(CARD_USERS, navUsersBtn));
+
+        navUserSearchBtn = new VioletSidebarNavButton("User Search & Sort", VioletSidebarNavButton.IconType.SEARCH);
+        navUserSearchBtn.addActionListener(e -> {
+            switchActiveTab(CARD_USER_SEARCH, navUserSearchBtn);
+            SwingUtilities.invokeLater(() -> userSearchQueryField.requestFocusInWindow());
+        });
+
+        navPlatformsBtn = new VioletSidebarNavButton("Platform Management", VioletSidebarNavButton.IconType.PLATFORMS);
+        navPlatformsBtn.addActionListener(e -> switchActiveTab(CARD_PLATFORMS, navPlatformsBtn));
+
+        topStack.add(brandHeader);
+        topStack.add(navSectionLbl);
+        topStack.add(navOverviewBtn);
+        topStack.add(Box.createVerticalStrut(6));
+        topStack.add(navUsersBtn);
+        topStack.add(Box.createVerticalStrut(6));
+        topStack.add(navUserSearchBtn);
+        topStack.add(Box.createVerticalStrut(6));
+        topStack.add(navPlatformsBtn);
+
+        sidebar.add(topStack, BorderLayout.NORTH);
+
+        // Bottom: Profile + Sign Out
+        JPanel bottomStack = new JPanel();
+        bottomStack.setOpaque(false);
+        bottomStack.setLayout(new BoxLayout(bottomStack, BoxLayout.Y_AXIS));
+
+        // Admin Profile Row
+        JPanel userRow = new JPanel(new BorderLayout(10, 0));
+        userRow.setOpaque(false);
+        userRow.setAlignmentX(LEFT_ALIGNMENT);
+        userRow.setBorder(BorderFactory.createEmptyBorder(14, 2, 12, 2));
+        userRow.setMaximumSize(new Dimension(Integer.MAX_VALUE, 58));
+
+        JPanel userText = new JPanel();
+        userText.setOpaque(false);
+        userText.setLayout(new BoxLayout(userText, BoxLayout.Y_AXIS));
+        JLabel uName = new JLabel(adminUser.getFullName());
+        uName.setFont(UITheme.FONT_BOLD);
+        uName.setForeground(Color.WHITE);
+        JLabel uHandle = new JLabel("(@" + adminUser.getUsername() + ")");
+        uHandle.setFont(UITheme.FONT_SMALL);
+        uHandle.setForeground(new Color(148, 163, 184));
+        userText.add(uName);
+        userText.add(uHandle);
+
+        userRow.add(UITheme.createUserAvatar(adminUser.getFullName(), 34, UITheme.ADMIN_LAVENDER), BorderLayout.WEST);
+        userRow.add(userText, BorderLayout.CENTER);
+
+        // Dark Outline Sign Out Button
+        JButton signOutBtn = new JButton("Sign Out") {
+            private boolean hovered = false;
+
+            {
+                addMouseListener(new MouseAdapter() {
+                    @Override
+                    public void mouseEntered(MouseEvent e) {
+                        hovered = true;
+                        repaint();
+                    }
+
+                    @Override
+                    public void mouseExited(MouseEvent e) {
+                        hovered = false;
+                        repaint();
+                    }
+                });
+            }
+
+            @Override
+            protected void paintComponent(Graphics g) {
+                Graphics2D g2 = (Graphics2D) g.create();
+                g2.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
+                g2.setColor(hovered ? UITheme.ADMIN_SIDEBAR_HOVER : UITheme.ADMIN_SIDEBAR_CARD);
+                g2.fillRoundRect(0, 0, getWidth() - 1, getHeight() - 1, 10, 10);
+                g2.setColor(UITheme.ADMIN_SIDEBAR_BORDER);
+                g2.drawRoundRect(0, 0, getWidth() - 1, getHeight() - 1, 10, 10);
+                g2.setFont(getFont());
+                g2.setColor(Color.WHITE);
+                FontMetrics fm = g2.getFontMetrics();
+                g2.drawString(getText(), (getWidth() - fm.stringWidth(getText())) / 2,
+                        (getHeight() - fm.getHeight()) / 2 + fm.getAscent());
+                g2.dispose();
+            }
+        };
+        signOutBtn.setFont(UITheme.FONT_BOLD);
+        signOutBtn.setFocusPainted(false);
+        signOutBtn.setBorderPainted(false);
+        signOutBtn.setContentAreaFilled(false);
+        signOutBtn.setCursor(Cursor.getPredefinedCursor(Cursor.HAND_CURSOR));
+        signOutBtn.setAlignmentX(LEFT_ALIGNMENT);
+        signOutBtn.setMaximumSize(new Dimension(Integer.MAX_VALUE, 36));
+        signOutBtn.setPreferredSize(new Dimension(210, 36));
+        signOutBtn.addActionListener(e -> handleSignOut());
+
+        bottomStack.add(userRow);
+        bottomStack.add(signOutBtn);
+
+        sidebar.add(bottomStack, BorderLayout.SOUTH);
+        return sidebar;
+    }
+
+    // =========================================================================
+    // PAGE 1: SYSTEM & USER OVERVIEW (MATCHING MODERN SPARKLINE DASHBOARD)
+    // =========================================================================
+
+    private JPanel buildAdminOverviewPage() {
+        JPanel page = new JPanel(new BorderLayout());
+        page.setBackground(UITheme.BG_CANVAS);
+
+        // Clean White Top Header Bar
+        JPanel topBar = new JPanel(new BorderLayout(16, 0));
+        topBar.setBackground(UITheme.CARD_WHITE);
+        topBar.setBorder(BorderFactory.createCompoundBorder(
+                BorderFactory.createMatteBorder(0, 0, 1, 0, UITheme.BORDER_COLOR),
+                BorderFactory.createEmptyBorder(14, 24, 14, 24)));
+
+        JLabel title = new JLabel("System & User Overview (@" + adminUser.getUsername() + ")");
+        title.setFont(UITheme.FONT_TITLE);
+        title.setForeground(UITheme.TEXT_PRIMARY);
+
+        JPanel rightGroup = new JPanel(new FlowLayout(FlowLayout.RIGHT, 0, 0));
+        rightGroup.setOpaque(false);
+
+        JButton createUserBtn = UITheme.createAdminPrimaryButton("+ Create User");
+        createUserBtn.setPreferredSize(new Dimension(134, 36));
+        createUserBtn.addActionListener(e -> openUserFormDialog(null));
+
+        rightGroup.add(createUserBtn);
+
+        topBar.add(title, BorderLayout.WEST);
+        topBar.add(rightGroup, BorderLayout.EAST);
+        page.add(topBar, BorderLayout.NORTH);
+
+        // Main Padded Content Area
+        JPanel body = new JPanel(new BorderLayout(0, 18));
+        body.setBackground(UITheme.BG_CANVAS);
+        body.setBorder(BorderFactory.createEmptyBorder(20, 24, 20, 24));
+
+        // 6 KPI Cards in a single horizontal row
+        JPanel kpiGrid = new JPanel(new GridLayout(1, 6, 14, 0));
+        kpiGrid.setOpaque(false);
+
+        kpiTotalUsers = new JLabel("0");
+        kpiCreatorUsers = new JLabel("0");
+        kpiActiveUsers = new JLabel("0");
+        kpiSuspendedUsers = new JLabel("0");
+        kpiGlobalPlatforms = new JLabel("0");
+        kpiSystemPosts = new JLabel("0");
+        kpiSystemPostsBadge = createSoftPillLabel("0", UITheme.ADMIN_VIOLET_SOFT, UITheme.ADMIN_VIOLET_TEXT);
+
+        kpiGrid.add(createKpiCard("Total Users", kpiTotalUsers, null));
+        kpiGrid.add(createKpiCard("Creators", kpiCreatorUsers, null));
+        kpiGrid.add(createKpiCard("Active Accounts", kpiActiveUsers, null));
+        kpiGrid.add(createKpiCard("Suspended", kpiSuspendedUsers, null));
+        kpiGrid.add(createKpiCard("Global Platforms", kpiGlobalPlatforms, null));
+        kpiGrid.add(createKpiCard("Stored User Posts", kpiSystemPosts, kpiSystemPostsBadge));
+
+        body.add(kpiGrid, BorderLayout.NORTH);
+
+        // Bottom 2-Column Split
+        JPanel bottomSplit = new JPanel(new GridLayout(1, 2, 18, 0));
+        bottomSplit.setOpaque(false);
+
+        // Left: Recently Registered Users (Queue<User>)
+        JPanel recentUsersCard = UITheme.createCardPanel(18, 20, 16, 20);
+        recentUsersCard.setLayout(new BorderLayout(0, 12));
+
+        JPanel ruHeader = new JPanel(new BorderLayout());
+        ruHeader.setOpaque(false);
+        JLabel ruTitle = new JLabel("Recently Registered Users");
+        ruTitle.setFont(UITheme.FONT_SECTION);
+        ruTitle.setForeground(UITheme.TEXT_PRIMARY);
+
+        JLabel viewAllLink = new JLabel("View All  →");
+        viewAllLink.setFont(UITheme.FONT_BOLD);
+        viewAllLink.setForeground(UITheme.ADMIN_VIOLET);
+        viewAllLink.setCursor(Cursor.getPredefinedCursor(Cursor.HAND_CURSOR));
+        viewAllLink.addMouseListener(new MouseAdapter() {
+            @Override
+            public void mouseClicked(MouseEvent e) {
+                switchActiveTab(CARD_USERS, navUsersBtn);
+            }
+        });
+        ruHeader.add(ruTitle, BorderLayout.WEST);
+        ruHeader.add(viewAllLink, BorderLayout.EAST);
+        recentUsersCard.add(ruHeader, BorderLayout.NORTH);
+
+        recentUsersQueueContainer = new ViewportWidthPanel();
+        recentUsersQueueContainer.setBackground(UITheme.CARD_WHITE);
+        recentUsersQueueContainer.setLayout(new BoxLayout(recentUsersQueueContainer, BoxLayout.Y_AXIS));
+        JScrollPane ruScroll = new JScrollPane(recentUsersQueueContainer);
+        ruScroll.setBorder(BorderFactory.createEmptyBorder());
+        ruScroll.setHorizontalScrollBarPolicy(JScrollPane.HORIZONTAL_SCROLLBAR_NEVER);
+        ruScroll.getViewport().setBackground(UITheme.CARD_WHITE);
+        recentUsersCard.add(ruScroll, BorderLayout.CENTER);
+
+        // Right: Per-User Isolated Workspace Post Counts
+        JPanel isolationCard = UITheme.createCardPanel(18, 20, 16, 20);
+        isolationCard.setLayout(new BorderLayout(0, 14));
+        JLabel isoTitle = new JLabel("Per-User Isolated Workspace Post Counts");
+        isoTitle.setFont(UITheme.FONT_SECTION);
+        isoTitle.setForeground(UITheme.TEXT_PRIMARY);
+        isolationCard.add(isoTitle, BorderLayout.NORTH);
+
+        perUserIsolationBarsContainer = new ViewportWidthPanel();
+        perUserIsolationBarsContainer.setBackground(UITheme.CARD_WHITE);
+        perUserIsolationBarsContainer.setLayout(new BoxLayout(perUserIsolationBarsContainer, BoxLayout.Y_AXIS));
+        JScrollPane isoScroll = new JScrollPane(perUserIsolationBarsContainer);
+        isoScroll.setBorder(BorderFactory.createEmptyBorder());
+        isoScroll.setHorizontalScrollBarPolicy(JScrollPane.HORIZONTAL_SCROLLBAR_NEVER);
+        isoScroll.getViewport().setBackground(UITheme.CARD_WHITE);
+        isolationCard.add(isoScroll, BorderLayout.CENTER);
+
+        bottomSplit.add(recentUsersCard);
+        bottomSplit.add(isolationCard);
+        body.add(bottomSplit, BorderLayout.CENTER);
+
+        page.add(body, BorderLayout.CENTER);
+        return page;
+    }
+
+    private JPanel createKpiCard(String title, JLabel valueLabel, JLabel extraBadge) {
+        JPanel card = new JPanel(new BorderLayout()) {
+            @Override
+            protected void paintComponent(Graphics g) {
+                Graphics2D g2 = (Graphics2D) g.create();
+                g2.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
+                g2.setColor(UITheme.CARD_WHITE);
+                g2.fillRoundRect(0, 0, getWidth() - 1, getHeight() - 1, 14, 14);
+                g2.setColor(UITheme.ADMIN_VIOLET);
+                g2.fillRoundRect(0, 4, 4, getHeight() - 9, 4, 4);
+                g2.setColor(UITheme.BORDER_COLOR);
+                g2.drawRoundRect(0, 0, getWidth() - 1, getHeight() - 1, 14, 14);
+                g2.dispose();
+            }
+        };
+        card.setOpaque(false);
+        card.setBorder(BorderFactory.createEmptyBorder(16, 16, 16, 14));
+        card.setPreferredSize(new Dimension(160, 96));
+
+        JPanel content = new JPanel();
+        content.setOpaque(false);
+        content.setLayout(new BoxLayout(content, BoxLayout.Y_AXIS));
+
+        JLabel titleLbl = new JLabel(title);
+        titleLbl.setFont(UITheme.FONT_KPI_LABEL);
+        titleLbl.setForeground(UITheme.TEXT_SECONDARY);
+        titleLbl.setAlignmentX(LEFT_ALIGNMENT);
+
+        JPanel valRow = new JPanel(new FlowLayout(FlowLayout.LEFT, 0, 0));
+        valRow.setOpaque(false);
+        valRow.setAlignmentX(LEFT_ALIGNMENT);
+        valueLabel.setFont(UITheme.FONT_KPI_VALUE);
+        valueLabel.setForeground(UITheme.TEXT_PRIMARY);
+        valRow.add(valueLabel);
+        if (extraBadge != null) {
+            valRow.add(Box.createHorizontalStrut(8));
+            valRow.add(extraBadge);
+        }
+
+        content.add(titleLbl);
+        content.add(Box.createVerticalStrut(10));
+        content.add(valRow);
+
+        card.add(content, BorderLayout.CENTER);
+        return card;
+    }
+
+    // =========================================================================
+    // PAGE 2: USER MANAGEMENT CRUD (MATCHING MODERN CLEAN TABLE DESIGN)
+    // =========================================================================
+
 }
