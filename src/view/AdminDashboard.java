@@ -1079,4 +1079,250 @@ public class AdminDashboard extends JFrame {
         perUserIsolationBarsContainer.repaint();
     }
 
+    private void populateUserManagementTable() {
+        String selectedId = getSelectedUserId();
+        userTableModel.setRowCount(0);
+        ArrayList<User> list = controller.getAllUsers();
+        int selectRow = -1;
+        int shown = 0;
+
+        for (User u : list) {
+            userTableModel.addRow(new Object[] {
+                    u.getUserId(),
+                    "@" + u.getUsername(),
+                    u.getFullName(),
+                    u.getEmail(),
+                    u.getRole(),
+                    u.getJoinedYear(),
+                    u.getStatus(),
+                    controller.countPostsByOwner(u.getUsername())
+            });
+            if (selectedId != null && selectedId.equalsIgnoreCase(u.getUserId())) {
+                selectRow = shown;
+            }
+            shown++;
+        }
+        if (selectRow >= 0) {
+            userTable.setRowSelectionInterval(selectRow, selectRow);
+        }
+
+        userDirectorySummaryLabel.setText(String.format(
+                "Total: %d  •  Creators: %d  •  Active: %d  •  Suspended: %d",
+                controller.getTotalUsersCount(),
+                controller.getNonAdminUsersCount(),
+                controller.getActiveUsersCount(),
+                controller.getSuspendedUsersCount()));
+        userShowingCountLabel.setText(shown == 0
+                ? "Showing 0 accounts"
+                : "Showing 1–" + shown + " of " + list.size() + " accounts");
+    }
+
+    private void executeUserSearch(boolean showDialogOnMiss) {
+        if (userSearchTableModel == null) {
+            return;
+        }
+        UserSearchMode mode = (UserSearchMode) userSearchModeCombo.getSelectedItem();
+        String query = userSearchQueryField.getText();
+        String roleFilter = (String) roleFilterCombo.getSelectedItem();
+        String statusFilter = (String) accountStatusFilterCombo.getSelectedItem();
+        SortAlgorithm algo = (SortAlgorithm) userSortAlgoCombo.getSelectedItem();
+
+        UserQueryResult res = controller.executeUserSearchFilterSort(
+                mode, query, roleFilter, statusFilter, algo, activeUserSortOption);
+        userQueryStatusLabel.setText("●  " + res.getSummaryMessage());
+
+        userSearchTableModel.setRowCount(0);
+        for (User u : res.getUsers()) {
+            userSearchTableModel.addRow(new Object[] {
+                    u.getUserId(),
+                    "@" + u.getUsername(),
+                    u.getFullName(),
+                    u.getEmail(),
+                    u.getRole(),
+                    u.getJoinedYear(),
+                    u.getStatus(),
+                    controller.countPostsByOwner(u.getUsername())
+            });
+        }
+
+        if (showDialogOnMiss && res.isBinarySearchNotFound()) {
+            JOptionPane.showMessageDialog(
+                    this,
+                    "Binary Search completed in " + res.getElapsedMicros() + " µs:\n"
+                            + "No user found with exact username \"" + query.trim() + "\".",
+                    "User Binary Search — Not Found",
+                    JOptionPane.INFORMATION_MESSAGE);
+        }
+    }
+
+    private void resetUserSearchAndSort() {
+        userSearchQueryField.setText("");
+        userSearchModeCombo.setSelectedIndex(0);
+        roleFilterCombo.setSelectedIndex(0);
+        accountStatusFilterCombo.setSelectedIndex(0);
+        activeUserSortOption = null;
+        executeUserSearch(false);
+    }
+
+    private void updateSidebarDataStructures() {
+        userUndoBtn.setToolTipText(controller.getUserUndoPreviewText());
+    }
+
+    // =========================================================================
+    // ADMIN USER MANAGEMENT ACTIONS & MODAL FORM
+    // =========================================================================
+
+    private String getSelectedUserId() {
+        int row = userTable.getSelectedRow();
+        if (row < 0 || row >= userTableModel.getRowCount()) {
+            return null;
+        }
+        return userTableModel.getValueAt(row, 0).toString();
+    }
+
+    private void openUserFormDialog(User existingUser) {
+        JDialog dialog = new JDialog(this,
+                existingUser == null ? "Create New User Account" : "Edit User Account — " + existingUser.getUserId(),
+                JDialog.ModalityType.APPLICATION_MODAL);
+        dialog.setSize(520, 495);
+        dialog.setLocationRelativeTo(this);
+
+        JPanel root = new JPanel(new BorderLayout());
+        root.setBackground(UITheme.BG_CANVAS);
+
+        JPanel header = new JPanel(new BorderLayout());
+        header.setBackground(UITheme.ADMIN_SIDEBAR_BG);
+        header.setBorder(BorderFactory.createEmptyBorder(14, 20, 14, 20));
+        JLabel hTitle = new JLabel(existingUser == null ? "Create User Account" : "Edit User Account");
+        hTitle.setFont(UITheme.FONT_SECTION);
+        hTitle.setForeground(UITheme.ADMIN_LAVENDER);
+        JLabel hSub = new JLabel(existingUser == null
+                ? "New non-admin users receive their own clean, empty social media workspace"
+                : "Update account profile, role, access status, or reset login password");
+        hSub.setFont(UITheme.FONT_SMALL);
+        hSub.setForeground(new Color(203, 213, 225));
+        header.add(hTitle, BorderLayout.NORTH);
+        header.add(hSub, BorderLayout.SOUTH);
+        root.add(header, BorderLayout.NORTH);
+
+        JPanel form = UITheme.createCardPanel(16, 20, 16, 20);
+        form.setLayout(new GridBagLayout());
+        GridBagConstraints gbc = new GridBagConstraints();
+        gbc.insets = new Insets(6, 6, 6, 6);
+        gbc.fill = GridBagConstraints.HORIZONTAL;
+
+        JTextField idField = new JTextField(
+                existingUser == null ? controller.previewNextUserId() : existingUser.getUserId());
+        UITheme.styleTextField(idField);
+        idField.setEditable(false);
+        idField.setBackground(new Color(241, 245, 249));
+
+        JTextField fullNameField = new JTextField(existingUser != null ? existingUser.getFullName() : "");
+        UITheme.styleTextField(fullNameField);
+
+        JTextField usernameField = new JTextField(existingUser != null ? existingUser.getUsername() : "");
+        UITheme.styleTextField(usernameField);
+
+        JTextField emailField = new JTextField(existingUser != null ? existingUser.getEmail() : "");
+        UITheme.styleTextField(emailField);
+
+        JPasswordField passField = new JPasswordField(existingUser != null ? existingUser.getPassword() : "");
+        UITheme.styleTextField(passField);
+
+        JComboBox<String> roleCombo = new JComboBox<>(new String[] { User.ROLE_USER, User.ROLE_ADMIN });
+        UITheme.styleComboBox(roleCombo);
+        if (existingUser != null) {
+            roleCombo.setSelectedItem(existingUser.getRole());
+        }
+
+        JComboBox<String> statusCombo = new JComboBox<>(new String[] { User.STATUS_ACTIVE, User.STATUS_SUSPENDED });
+        UITheme.styleComboBox(statusCombo);
+        if (existingUser != null) {
+            statusCombo.setSelectedItem(existingUser.getStatus());
+        }
+
+        JTextField yearField = new JTextField(
+                existingUser != null ? String.valueOf(existingUser.getJoinedYear()) : "2026");
+        UITheme.styleTextField(yearField);
+
+        addFormRow(form, gbc, 0, "User ID (Auto)", idField);
+        addFormRow(form, gbc, 1, "Full Name *", fullNameField);
+        addFormRow(form, gbc, 2, "Username *", usernameField);
+        addFormRow(form, gbc, 3, "Email Address *", emailField);
+        addFormRow(form, gbc, 4, "Password (min 6) *", passField);
+        addFormRow(form, gbc, 5, "System Role *", roleCombo);
+        addFormRow(form, gbc, 6, "Account Status *", statusCombo);
+        addFormRow(form, gbc, 7, "Joining Year (YYYY) *", yearField);
+
+        JPanel wrap = new JPanel(new BorderLayout());
+        wrap.setBackground(UITheme.BG_CANVAS);
+        wrap.setBorder(BorderFactory.createEmptyBorder(14, 18, 14, 18));
+        wrap.add(form, BorderLayout.CENTER);
+        root.add(wrap, BorderLayout.CENTER);
+
+        JPanel footer = new JPanel(new FlowLayout(FlowLayout.RIGHT, 10, 10));
+        footer.setBackground(UITheme.CARD_WHITE);
+        footer.setBorder(BorderFactory.createMatteBorder(1, 0, 0, 0, UITheme.BORDER_COLOR));
+
+        JButton cancelBtn = UITheme.createOutlineButton("Cancel");
+        cancelBtn.addActionListener(e -> dialog.dispose());
+
+        JButton saveBtn = UITheme.createAdminPrimaryButton(existingUser == null ? "Create Account" : "Save Changes");
+        saveBtn.setPreferredSize(new Dimension(145, 36));
+        saveBtn.addActionListener(e -> {
+            try {
+                if (existingUser == null) {
+                    User created = controller.createUserByAdmin(
+                            fullNameField.getText(),
+                            usernameField.getText(),
+                            emailField.getText(),
+                            new String(passField.getPassword()),
+                            (String) roleCombo.getSelectedItem(),
+                            (String) statusCombo.getSelectedItem(),
+                            yearField.getText());
+                    footerStatusLabel
+                            .setText("Created user @" + created.getUsername() + " (" + created.getRole() + ")");
+                } else {
+                    User updated = controller.updateUserByAdmin(
+                            existingUser.getUserId(),
+                            fullNameField.getText(),
+                            usernameField.getText(),
+                            emailField.getText(),
+                            new String(passField.getPassword()),
+                            (String) roleCombo.getSelectedItem(),
+                            (String) statusCombo.getSelectedItem(),
+                            yearField.getText(),
+                            adminUser.getUsername());
+                    footerStatusLabel.setText("Updated user @" + updated.getUsername());
+                }
+                dialog.dispose();
+            } catch (ValidationException ex) {
+                JOptionPane.showMessageDialog(dialog, ex.getMessage(), "Validation Error", JOptionPane.ERROR_MESSAGE);
+            } catch (IOException ex) {
+                JOptionPane.showMessageDialog(dialog, ex.getMessage(), "Storage Error", JOptionPane.ERROR_MESSAGE);
+            }
+        });
+
+        footer.add(cancelBtn);
+        footer.add(saveBtn);
+        root.add(footer, BorderLayout.SOUTH);
+
+        dialog.setContentPane(root);
+        dialog.setVisible(true);
+    }
+
+    private static void addFormRow(JPanel panel, GridBagConstraints gbc, int row, String label, Component field) {
+        gbc.gridy = row;
+        gbc.gridx = 0;
+        gbc.weightx = 0.0;
+        JLabel lbl = new JLabel(label);
+        lbl.setFont(UITheme.FONT_BOLD);
+        lbl.setForeground(UITheme.TEXT_PRIMARY);
+        panel.add(lbl, gbc);
+
+        gbc.gridx = 1;
+        gbc.weightx = 1.0;
+        panel.add(field, gbc);
+    }
+
 }
