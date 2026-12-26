@@ -1325,4 +1325,262 @@ public class AdminDashboard extends JFrame {
         panel.add(field, gbc);
     }
 
+    private void editSelectedUser() {
+        String userId = getSelectedUserId();
+        if (userId == null) {
+            JOptionPane.showMessageDialog(this, "Please select a user row first.",
+                    "No User Selected", JOptionPane.WARNING_MESSAGE);
+            return;
+        }
+        User target = controller.getUserById(userId);
+        if (target != null) {
+            openUserFormDialog(target);
+        }
+    }
+
+    private void toggleSelectedUserStatus() {
+        String userId = getSelectedUserId();
+        if (userId == null) {
+            JOptionPane.showMessageDialog(this, "Select a user account to Suspend or Activate.",
+                    "No User Selected", JOptionPane.WARNING_MESSAGE);
+            return;
+        }
+        try {
+            User updated = controller.toggleUserAccountStatus(userId, adminUser.getUsername());
+            footerStatusLabel.setText("Account @" + updated.getUsername() + " is now " + updated.getStatus());
+        } catch (ValidationException ex) {
+            JOptionPane.showMessageDialog(this, ex.getMessage(), "Action Blocked", JOptionPane.WARNING_MESSAGE);
+        } catch (IOException ex) {
+            JOptionPane.showMessageDialog(this, ex.getMessage(), "Storage Error", JOptionPane.ERROR_MESSAGE);
+        }
+    }
+
+    private void deleteSelectedUser() {
+        String userId = getSelectedUserId();
+        if (userId == null) {
+            JOptionPane.showMessageDialog(this, "Select a user account to delete.",
+                    "No User Selected", JOptionPane.WARNING_MESSAGE);
+            return;
+        }
+        User target = controller.getUserById(userId);
+        if (target == null) {
+            return;
+        }
+        int confirm = JOptionPane.showConfirmDialog(
+                this,
+                "Are you sure you want to delete user account @" + target.getUsername()
+                        + " (" + target.getFullName() + ")?\n\n(You can restore the account via 'Undo User Action'.)",
+                "Confirm User Deletion",
+                JOptionPane.YES_NO_OPTION,
+                JOptionPane.WARNING_MESSAGE);
+        if (confirm != JOptionPane.YES_OPTION) {
+            return;
+        }
+        try {
+            if (controller.deleteUserByAdmin(userId, adminUser.getUsername())) {
+                footerStatusLabel.setText("Deleted user account @" + target.getUsername());
+            }
+        } catch (ValidationException ex) {
+            JOptionPane.showMessageDialog(this, ex.getMessage(), "Cannot Delete Account", JOptionPane.WARNING_MESSAGE);
+        } catch (IOException ex) {
+            JOptionPane.showMessageDialog(this, ex.getMessage(), "Storage Error", JOptionPane.ERROR_MESSAGE);
+        }
+    }
+
+    private void performUndoUserAction() {
+        if (!controller.canUndoUserAction()) {
+            JOptionPane.showMessageDialog(this, "No recent user account actions on Stack<User> to undo.",
+                    "Undo Stack Empty", JOptionPane.INFORMATION_MESSAGE);
+            return;
+        }
+        try {
+            String msg = controller.undoLastUserAction();
+            if (msg != null) {
+                footerStatusLabel.setText("Undo Complete: " + msg);
+                JOptionPane.showMessageDialog(this, msg, "Undo Successful", JOptionPane.INFORMATION_MESSAGE);
+            }
+        } catch (IOException ex) {
+            JOptionPane.showMessageDialog(this, ex.getMessage(), "Storage Warning", JOptionPane.ERROR_MESSAGE);
+        }
+    }
+
+    private void performRefresh() {
+        try {
+            controller.refreshFromStorage();
+            footerStatusLabel.setText("Refreshed User Directory and Platform Registry from CSV storage.");
+        } catch (IOException ex) {
+            JOptionPane.showMessageDialog(this, ex.getMessage(), "Refresh Failed", JOptionPane.ERROR_MESSAGE);
+        }
+    }
+
+    private void switchActiveTab(String cardName, VioletSidebarNavButton activeBtn) {
+        contentCardLayout.show(contentCardContainer, cardName);
+        navOverviewBtn.setActive(activeBtn == navOverviewBtn);
+        navUsersBtn.setActive(activeBtn == navUsersBtn);
+        navUserSearchBtn.setActive(activeBtn == navUserSearchBtn);
+        navPlatformsBtn.setActive(activeBtn == navPlatformsBtn);
+    }
+
+    public void showOverviewView() {
+        switchActiveTab(CARD_OVERVIEW, navOverviewBtn);
+    }
+
+    public void showUserManagementView() {
+        switchActiveTab(CARD_USERS, navUsersBtn);
+    }
+
+    public void showUserSearchSortView() {
+        switchActiveTab(CARD_USER_SEARCH, navUserSearchBtn);
+    }
+
+    public void showPlatformManagementView() {
+        switchActiveTab(CARD_PLATFORMS, navPlatformsBtn);
+    }
+
+    private void handleSignOut() {
+        int confirm = JOptionPane.showConfirmDialog(
+                this,
+                "Sign out of User & System Administration Console?",
+                "Confirm Sign Out",
+                JOptionPane.YES_NO_OPTION,
+                JOptionPane.QUESTION_MESSAGE);
+        if (confirm == JOptionPane.YES_OPTION) {
+            controller.removeChangeListener(changeListener);
+            LoginScreen login = new LoginScreen(controller);
+            login.setVisible(true);
+            dispose();
+        }
+    }
+
+    @Override
+    public void dispose() {
+        controller.removeChangeListener(changeListener);
+        super.dispose();
+    }
+
+    // =========================================================================
+    // CUSTOM VIOLET-PILL SIDEBAR NAV BUTTON
+    // =========================================================================
+
+    private static class VioletSidebarNavButton extends JButton {
+        private static final long serialVersionUID = 1L;
+
+        enum IconType {
+            OVERVIEW, USERS, SEARCH, PLATFORMS
+        }
+
+        private final IconType iconType;
+        private boolean active = false;
+        private boolean hovered = false;
+
+        VioletSidebarNavButton(String label, IconType iconType) {
+            super(label);
+            this.iconType = iconType;
+            setFont(UITheme.FONT_BOLD);
+            setHorizontalAlignment(SwingConstants.LEFT);
+            setFocusPainted(false);
+            setBorderPainted(false);
+            setContentAreaFilled(false);
+            setOpaque(false);
+            setCursor(Cursor.getPredefinedCursor(Cursor.HAND_CURSOR));
+            setAlignmentX(LEFT_ALIGNMENT);
+            setMaximumSize(new Dimension(Integer.MAX_VALUE, 42));
+            setPreferredSize(new Dimension(210, 42));
+            setBorder(BorderFactory.createEmptyBorder(0, 40, 0, 12));
+
+            addMouseListener(new MouseAdapter() {
+                @Override
+                public void mouseEntered(MouseEvent e) {
+                    hovered = true;
+                    repaint();
+                }
+
+                @Override
+                public void mouseExited(MouseEvent e) {
+                    hovered = false;
+                    repaint();
+                }
+            });
+        }
+
+        void setActive(boolean active) {
+            this.active = active;
+            repaint();
+        }
+
+        @Override
+        protected void paintComponent(Graphics g) {
+            Graphics2D g2 = (Graphics2D) g.create();
+            g2.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
+
+            if (active) {
+                g2.setColor(UITheme.ADMIN_VIOLET);
+                g2.fillRoundRect(0, 0, getWidth(), getHeight(), 10, 10);
+            } else if (hovered) {
+                g2.setColor(UITheme.ADMIN_SIDEBAR_CARD);
+                g2.fillRoundRect(0, 0, getWidth(), getHeight(), 10, 10);
+            }
+
+            Color iconColor = active ? Color.WHITE : new Color(148, 163, 184);
+            g2.setColor(iconColor);
+            g2.setStroke(new BasicStroke(1.6f, BasicStroke.CAP_ROUND, BasicStroke.JOIN_ROUND));
+            int ix = 14;
+            int iy = (getHeight() - 14) / 2;
+            switch (iconType) {
+                case OVERVIEW:
+                    g2.drawPolygon(new int[] { ix, ix + 7, ix + 14 }, new int[] { iy + 6, iy, iy + 6 }, 3);
+                    g2.drawRect(ix + 3, iy + 6, 8, 8);
+                    break;
+                case USERS:
+                    g2.drawOval(ix + 3, iy, 6, 6);
+                    g2.drawArc(ix, iy + 7, 12, 10, 0, 180);
+                    break;
+                case SEARCH:
+                    g2.drawOval(ix + 1, iy + 1, 10, 10);
+                    g2.drawLine(ix + 10, iy + 10, ix + 14, iy + 14);
+                    break;
+                case PLATFORMS:
+                    g2.drawRect(ix + 1, iy + 1, 5, 5);
+                    g2.drawRect(ix + 8, iy + 1, 5, 5);
+                    g2.drawRect(ix + 1, iy + 8, 5, 5);
+                    g2.drawRect(ix + 8, iy + 8, 5, 5);
+                    break;
+                default:
+                    break;
+            }
+            g2.dispose();
+
+            setForeground(active ? Color.WHITE : new Color(203, 213, 225));
+            super.paintComponent(g);
+        }
+    }
+
+    private static class ViewportWidthPanel extends JPanel implements Scrollable {
+        private static final long serialVersionUID = 1L;
+
+        @Override
+        public Dimension getPreferredScrollableViewportSize() {
+            return getPreferredSize();
+        }
+
+        @Override
+        public int getScrollableUnitIncrement(Rectangle visibleRect, int orientation, int direction) {
+            return 16;
+        }
+
+        @Override
+        public int getScrollableBlockIncrement(Rectangle visibleRect, int orientation, int direction) {
+            return 64;
+        }
+
+        @Override
+        public boolean getScrollableTracksViewportWidth() {
+            return true;
+        }
+
+        @Override
+        public boolean getScrollableTracksViewportHeight() {
+            return false;
+        }
+    }
 }
